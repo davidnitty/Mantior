@@ -40,6 +40,17 @@ describe('generatePRBody', () => {
     expect(body).toContain('**2** automated fixes');
   });
 
+  it('lists the changes the gate refused to automate', () => {
+    const body = generatePRBody([rename, removal], ['fix-a'], [], [], {
+      manualReview: [{ change: removal, reason: 'Autonomy refused to automate this change' }],
+      autonomyLevel: 3,
+    });
+
+    expect(body).toContain('## 🙋 Changes Requiring Manual Review');
+    expect(body).toContain('Autonomy refused to automate this change');
+    expect(body).toContain('Autonomy Level 3');
+  });
+
   it('renders passing validation steps and a SAFE TO MERGE verdict', () => {
     const body = generatePRBody(
       [rename],

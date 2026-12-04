@@ -50,6 +50,8 @@ export interface WorkflowContext {
 
 const DEFAULT_STEP_TIMEOUT_MS = 30_000;
 const APPROVAL_TIMEOUT_MS = 300_000; // 5 minutes
+/** Finished workflows are kept in memory so the dashboard can show them. */
+const MAX_RETAINED_WORKFLOWS = 100;
 
 /**
  * Workflow engine: steps with retries, timeouts, dependency ordering,
@@ -65,6 +67,33 @@ export class WorkflowEngine extends EventEmitter {
   }
 
   startWorkflow(steps: WorkflowStep[], input: unknown, initiator = 'system'): string {
+    const context = this.createWorkflow(steps, input, initiator);
+    setImmediate(() => {
+      void this.executeWorkflow(context.workflowId);
+    });
+    return context.workflowId;
+  }
+
+  /**
+   * Run a workflow to completion and resolve with its final context. Unlike
+   * `startWorkflow` (fire-and-forget, for event-driven callers) this waits for
+   * every step, so the orchestrator can derive its run summary from the result.
+   */
+  async runWorkflow(
+    steps: WorkflowStep[],
+    input: unknown,
+    initiator = 'system',
+  ): Promise<WorkflowContext> {
+    const context = this.createWorkflow(steps, input, initiator);
+    await this.executeWorkflow(context.workflowId);
+    return context;
+  }
+
+  private createWorkflow(
+    steps: WorkflowStep[],
+    input: unknown,
+    initiator: string,
+  ): WorkflowContext {
     const workflowId = this.generateId();
     const context: WorkflowContext = {
       workflowId,
@@ -79,15 +108,27 @@ export class WorkflowEngine extends EventEmitter {
       approvals: [],
     };
     this.workflows.set(workflowId, context);
+    this.pruneWorkflows();
     metrics.activeWorkflows.inc();
     this.audit.logAction({
       action: 'workflow_started',
       metadata: { workflowId, initiator, stepCount: steps.length },
     });
-    setImmediate(() => {
-      void this.executeWorkflow(workflowId);
-    });
-    return workflowId;
+    return context;
+  }
+
+  /**
+   * Bound memory: the daemon keeps finished workflows in memory so the
+   * dashboard can list them, so the oldest are dropped past the cap.
+   */
+  private pruneWorkflows(): void {
+    while (this.workflows.size > MAX_RETAINED_WORKFLOWS) {
+      const oldest = this.workflows.keys().next();
+      if (oldest.done) {
+        return;
+      }
+      this.workflows.delete(oldest.value);
+    }
   }
 
   private async executeWorkflow(workflowId: string): Promise<void> {
@@ -98,75 +139,88 @@ export class WorkflowEngine extends EventEmitter {
     context.status = 'running';
     this.emit('workflow:start', { workflowId });
 
-    await tracer.trace(
-      `workflow.${workflowId}`,
-      async span => {
-        tracer.setAttribute(span, 'initiator', context.initiator);
-        tracer.setAttribute(span, 'stepCount', String(context.steps.length));
+    await tracer
+      .trace(
+        `workflow.${workflowId}`,
+        async span => {
+          tracer.setAttribute(span, 'initiator', context.initiator);
+          tracer.setAttribute(span, 'stepCount', String(context.steps.length));
 
-        for (let i = 0; i < context.steps.length; i++) {
-          const step = context.steps[i];
-          context.currentStep = i;
+          for (let i = 0; i < context.steps.length; i++) {
+            const step = context.steps[i];
+            context.currentStep = i;
 
-          if (step.dependsOn && !this.checkDependencies(context, step)) {
-            continue;
-          }
+            if (step.dependsOn && !this.checkDependencies(context, step)) {
+              continue;
+            }
 
-          if (step.requiresApproval) {
-            const approved = await this.waitForApproval(workflowId, step);
-            if (!approved) {
-              context.status = 'failed';
-              this.emit('workflow:rejected', { workflowId, stepId: step.id });
+            if (step.requiresApproval) {
+              const approved = await this.waitForApproval(workflowId, step);
+              if (!approved) {
+                context.status = 'failed';
+                this.emit('workflow:rejected', { workflowId, stepId: step.id });
+                break;
+              }
+            }
+
+            try {
+              const result = await this.executeStep(step, context);
+              context.output = result;
+              this.audit.logAction({
+                action: 'step_completed',
+                metadata: { workflowId, stepId: step.id, stepName: step.name },
+              });
+              this.emit('step:complete', { workflowId, stepId: step.id, result });
+            } catch (error) {
+              context.errors.push(error instanceof Error ? error : new Error(String(error)));
+              this.audit.logAction({
+                action: 'step_failed',
+                metadata: {
+                  workflowId,
+                  stepId: step.id,
+                  stepName: step.name,
+                  error: error instanceof Error ? error.message : String(error),
+                },
+              });
+              this.emit('step:failed', { workflowId, stepId: step.id, error });
+              await this.rollbackWorkflow(workflowId);
               break;
             }
           }
 
-          try {
-            const result = await this.executeStep(step, context);
-            context.output = result;
-            this.audit.logAction({
-              action: 'step_completed',
-              metadata: { workflowId, stepId: step.id, stepName: step.name },
-            });
-            this.emit('step:complete', { workflowId, stepId: step.id, result });
-          } catch (error) {
-            context.errors.push(error instanceof Error ? error : new Error(String(error)));
-            this.audit.logAction({
-              action: 'step_failed',
-              metadata: {
-                workflowId,
-                stepId: step.id,
-                stepName: step.name,
-                error: error instanceof Error ? error.message : String(error),
-              },
-            });
-            this.emit('step:failed', { workflowId, stepId: step.id, error });
-            await this.rollbackWorkflow(workflowId);
-            break;
+          if (
+            context.status !== 'failed' &&
+            context.status !== 'cancelled' &&
+            context.status !== 'rolled_back'
+          ) {
+            context.status = 'completed';
+            context.completedAt = new Date();
+            this.emit('workflow:complete', { workflowId, output: context.output });
           }
-        }
 
-        if (
-          context.status !== 'failed' &&
-          context.status !== 'cancelled' &&
-          context.status !== 'rolled_back'
-        ) {
-          context.status = 'completed';
-          context.completedAt = new Date();
-          this.emit('workflow:complete', { workflowId, output: context.output });
+          const duration = context.completedAt
+            ? context.completedAt.getTime() - context.startedAt.getTime()
+            : Date.now() - context.startedAt.getTime();
+          recordWorkflowMetrics(
+            `workflow_${workflowId}`,
+            duration,
+            context.status === 'completed' ? 'success' : 'failed',
+          );
+        },
+        { workflowId },
+      )
+      .catch((error: unknown) => {
+        // A failure raised outside the engine's own step handling (e.g. a
+        // tracer span error) must still leave the workflow in a terminal state
+        // instead of hanging on 'running' forever.
+        const err = error instanceof Error ? error : new Error(String(error));
+        context.errors.push(err);
+        if (context.status === 'running' || context.status === 'pending') {
+          context.status = 'failed';
         }
-
-        const duration = context.completedAt
-          ? context.completedAt.getTime() - context.startedAt.getTime()
-          : Date.now() - context.startedAt.getTime();
-        recordWorkflowMetrics(
-          `workflow_${workflowId}`,
-          duration,
-          context.status === 'completed' ? 'success' : 'failed',
-        );
-      },
-      { workflowId },
-    );
+        context.completedAt = new Date();
+        this.emit('workflow:failed', { workflowId, error: err });
+      });
   }
 
   private async executeStep(step: WorkflowStep, _context: WorkflowContext): Promise<unknown> {

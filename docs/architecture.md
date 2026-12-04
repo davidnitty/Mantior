@@ -42,8 +42,30 @@
 ## Component Details
 
 ### Orchestrator (`src/orchestrator.ts`)
-Coordinates the entire pipeline: diff the specs, clone each consumer, locate
-call sites, apply fixes, open deduplicated PRs, and record every run to SQLite.
+
+Every run is a `WorkflowEngine` workflow with six ordered steps:
+
+```
+diff ──▶ gate ──▶ scan ──▶ fix ──▶ validate ──▶ pr
+```
+
+The orchestrator builds the steps, awaits the workflow, and derives its run summary
+from the result. It coordinates the whole pipeline: diff the specs, judge every change
+against policy and autonomy, clone each consumer, locate call sites, apply the fixes that
+were *allowed*, run the consumer's own validation pipeline in the sandbox, open
+deduplicated PRs, and record every run to SQLite.
+
+### Policy Gate (`src/policy/gate.ts`)
+
+The decision layer. For every breaking change it combines three independent sources of
+truth — the `PolicyEngine` rules, the `AutonomyManager` dial (including per-change-type
+overrides and per-level confidence thresholds) and the `ApprovalManager` sign-off gates —
+into one enforceable verdict: may the fixer touch consumer code, may a PR be opened, and
+does a human have to look at it.
+
+Hard refusals win over everything: a change type that can never be automated, or one a
+policy rule denies, is never modified. Nothing is dropped silently — anything the gate
+holds back is listed in the PR body and recorded in the `autonomy_logs` audit trail.
 
 ### Diff Engine (`src/diff/engine.ts`)
 Parses OpenAPI specs (JSON or YAML, URL or local path) and compares the live
@@ -63,6 +85,13 @@ spec against the pinned spec. Classifies changes by type and severity
   complexity scoring (`low` / `medium` / `high` / `ambiguous`).
 - `llm-fallback.ts` — OpenAI fallback for medium/high complexity, confidence
   gate ≥ 70%, cached responses.
+
+### Workflow Engine (`src/orchestration/workflow.ts`)
+
+Runs the pipeline's steps with retries, timeouts, dependency ordering, approval gates
+and rollback-on-failure. `runWorkflow()` awaits completion (the orchestrator's path);
+`startWorkflow()` is the fire-and-forget variant for event-driven callers. Finished
+workflows stay in memory so the dashboard can list them, capped at the most recent 100.
 
 ### PR Opener (`src/github/`)
 - `pr-opener.ts` — direct-branch strategy with automatic fork fallback.

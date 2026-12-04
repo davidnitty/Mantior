@@ -184,6 +184,13 @@ export class ApprovalManager {
   }
 
   /**
+   * Get a single approval request by id.
+   */
+  getRequest(requestId: string): ApprovalRequest | undefined {
+    return this.requests.get(requestId);
+  }
+
+  /**
    * Get pending approvals.
    */
   getPendingApprovals(): ApprovalRequest[] {

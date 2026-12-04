@@ -4,6 +4,8 @@ import { AuditLogger } from '../audit/logger';
 import { metrics, register } from '../monitoring/metrics';
 import { workflowEngine } from '../orchestration/workflow';
 import { PolicyEngine } from '../policy/engine';
+import { approvalManager } from '../safety/approvals';
+import { MantiorDatabase } from '../state/database';
 
 const router = express.Router();
 
@@ -148,6 +150,88 @@ router.get('/policies', (_req, res) => {
   try {
     const engine = new PolicyEngine();
     res.json(engine.getPolicies());
+  } catch (error) {
+    res.status(500).json({ error: errorMessage(error) });
+  }
+});
+
+// ──────────────────────────────────────────────
+// GET /api/approvals
+// ──────────────────────────────────────────────
+
+router.get('/approvals', (_req, res) => {
+  try {
+    res.json(approvalManager.getPendingApprovals());
+  } catch (error) {
+    res.status(500).json({ error: errorMessage(error) });
+  }
+});
+
+router.get('/approvals/history', (_req, res) => {
+  try {
+    res.json(approvalManager.getHistory(queryInt(_req.query.limit, 100)));
+  } catch (error) {
+    res.status(500).json({ error: errorMessage(error) });
+  }
+});
+
+router.get('/approvals/:id', (req, res) => {
+  try {
+    const request = approvalManager.getRequest(req.params.id);
+    if (!request) {
+      res.status(404).json({ error: 'Approval request not found' });
+      return;
+    }
+    res.json(request);
+  } catch (error) {
+    res.status(500).json({ error: errorMessage(error) });
+  }
+});
+
+// ──────────────────────────────────────────────
+// POST /api/approvals/:id/approve | reject
+// ──────────────────────────────────────────────
+
+router.post('/approvals/:id/approve', (req, res) => {
+  const body = req.body as Record<string, unknown> | undefined;
+  const approver = typeof body?.approver === 'string' ? body.approver : undefined;
+  const comment = typeof body?.comment === 'string' ? body.comment : undefined;
+  if (!approver) {
+    res.status(400).json({ error: 'approver is required' });
+    return;
+  }
+  try {
+    approvalManager.approve(req.params.id, approver, comment);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
+router.post('/approvals/:id/reject', (req, res) => {
+  const body = req.body as Record<string, unknown> | undefined;
+  const approver = typeof body?.approver === 'string' ? body.approver : undefined;
+  const reason = typeof body?.reason === 'string' ? body.reason : undefined;
+  if (!approver || !reason) {
+    res.status(400).json({ error: 'approver and reason are required' });
+    return;
+  }
+  try {
+    approvalManager.reject(req.params.id, approver, reason);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(400).json({ error: errorMessage(error) });
+  }
+});
+
+// ──────────────────────────────────────────────
+// GET /api/autonomy
+// ──────────────────────────────────────────────
+
+router.get('/autonomy', (req, res) => {
+  try {
+    const limit = queryInt(req.query.limit, 50);
+    res.json(MantiorDatabase.getInstance().getRecentAutonomyLogs(limit));
   } catch (error) {
     res.status(500).json({ error: errorMessage(error) });
   }

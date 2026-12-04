@@ -35,6 +35,23 @@ describe('dashboard api', () => {
     expect(Array.isArray(body)).toBe(true);
   });
 
+  it('serves the approvals endpoint', async () => {
+    const { status, body } = await get('/api/approvals');
+    expect(status).toBe(200);
+    expect(Array.isArray(body)).toBe(true);
+  });
+
+  it('serves the autonomy decisions endpoint', async () => {
+    const { status, body } = await get('/api/autonomy?limit=5');
+    expect(status).toBe(200);
+    expect(Array.isArray(body)).toBe(true);
+  });
+
+  it('returns 404 for an unknown approval request', async () => {
+    const { status } = await get('/api/approvals/does-not-exist');
+    expect(status).toBe(404);
+  });
+
   it('serves the audit endpoint', async () => {
     const { status, body } = await get('/api/audit?limit=5');
     expect(status).toBe(200);

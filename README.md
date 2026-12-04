@@ -59,14 +59,17 @@ docker run --rm \
 
 ## How the fixes work
 
-1. **Diff engine** — OpenAPI v1→v2 comparison (endpoints, schemas, properties, types, enums, required fields) with rename heuristics + confidence scores.
-2. **Scanner** — ts-morph AST walker (TS/JS) and a CPython `ast` walker; regex fallback for other languages.
-3. **Fixer** — deterministic rule engine first (config `mappings`), then an OpenAI fallback gated on ≥ 70% confidence. LLM spend is guarded by hard cost caps (per-scan/day/month, persisted to SQLite), cost-aware model routing (cheapest capable model, budget-based downgrades), rate limiting, and response caching. Anything uncertain lands in a manual-review bucket — Mantior never guesses silently.
-4. **PR opener** — direct branch with automatic fork fallback; deduplicated; labels + reviewers; PRs are always human-reviewed before merging (no auto-merge, by design).
+1. **Diff engine** — OpenAPI v1→v2 comparison (endpoints, schemas, properties, types, enums, required fields) with rename heuristics + confidence scores, and a GraphQL SDL differ (type/field removal, renames, type changes) when `api.protocol` is `graphql`.
+2. **Policy gate** — every detected change is judged before anything is touched: the policy rules, the autonomy level (with per-change overrides and confidence thresholds) and the approval gates decide whether the fixer may modify consumer code, whether a PR may be opened, and whether a human has to look at it. Hard refusals win, and anything held back is named in the PR body — never dropped silently.
+3. **Scanner** — ts-morph AST walker (TS/JS) and a CPython `ast` walker; regex fallback for other languages.
+4. **Fixer** — deterministic rule engine first (config `mappings`), then an OpenAI fallback gated on ≥ 70% confidence. LLM spend is guarded by hard cost caps (per-scan/day/month, persisted to SQLite), cost-aware model routing (cheapest capable model, budget-based downgrades), rate limiting, and response caching. Anything uncertain lands in a manual-review bucket — Mantior never guesses silently.
+5. **Validation sandbox** — the consumer's own pipeline (install → type-check → test → build) runs against the patched clone inside a network-blackholed sandbox; the verdict is reported in the PR body.
+6. **Test fixtures** — mocks and assertions for renamed fields are remediated alongside the source fixes, so the consumer's suite actually passes.
+7. **PR opener** — direct branch with automatic fork fallback; deduplicated; labels + reviewers; PRs are always human-reviewed before merging (no auto-merge, by design).
 
 ## Autonomy
 
-Mantior ships a 1–5 **autonomy dial** so you control how much it may change: **1 Observe** (monitor only) → **2 Recommend** (analyze, change nothing) → **3 Simulate** (fix in the isolated clone, no PRs) → **4 Execute with Approval** (PRs, default) → **5 Execute Automatically** (≥90% confidence, low-risk). Every decision is confidence-scored and written to an `autonomy_logs` audit trail:
+Mantior ships a 1–5 **autonomy dial** so you control how much it may change: **1 Observe** (monitor only) → **2 Recommend** (analyze, change nothing) → **3 Simulate** (fix in the isolated clone, no PRs) → **4 Execute with Approval** (PRs, default) → **5 Execute Automatically** (≥90% confidence, low-risk). Every decision is confidence-scored, **enforced** (a change the gate refuses is never applied) and written to an `autonomy_logs` audit trail:
 
 ```bash
 mantior autonomy --list
@@ -125,12 +128,17 @@ npm run build        # tsc → dist/
 
 - [User documentation](docs/index.md)
 - [Architecture](docs/architecture.md)
+- [Resume map](docs/resume-map.md) — what runs, what is built but idle, and the order to rejoin them
 
 ## Roadmap
 
-- **v1 (now):** GitHub only · TS + Python consumers · 7 CLI commands · verified webhooks · SQLite state · Docker
-- **v2:** GitLab · GitHub Enterprise · auto-merge · OpenTelemetry · config schema/watcher
-- **v3:** Bitbucket · Azure DevOps · GraphQL/gRPC diffing · dashboard
+**v1 — shipped.** GitHub · TS + Python consumers · 8 CLI commands · REST **and** GraphQL · verified webhooks · SQLite state · validation sandbox · test-fixture remediation · autonomy dial · LLM cost caps · Docker.
+
+**v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Remaining: unify the duplicated metrics / cost-control subsystems, and feed real schema context to the LLM fixer. See [docs/resume-map.md](docs/resume-map.md).
+
+**v2 — reach.** GitLab · GitHub Enterprise · Bitbucket · Azure DevOps (all four behind the existing `PlatformClient` seam) · real OpenTelemetry SDK · config schema + watcher · `mantior rollback` CLI.
+
+**Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
 
 ## License
 

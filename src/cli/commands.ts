@@ -296,6 +296,14 @@ export function setupFixCommand(program: Command): void {
         console.log(chalk.gray(`  Changes: ${result.changesDetected}`));
         console.log(chalk.gray(`  PRs Opened: ${result.prsOpened}`));
         console.log(chalk.gray(`  Manual Interventions: ${result.manualInterventions}`));
+        if ((result.changesRequiringReview ?? 0) > 0) {
+          console.log(
+            chalk.yellow(`  Changes held back for a human: ${result.changesRequiringReview}`),
+          );
+        }
+        if (result.workflowId) {
+          console.log(chalk.gray(`  Workflow: ${result.workflowId}`));
+        }
         if (result.errorsCount > 0) {
           console.log(chalk.yellow(`  Errors: ${result.errorsCount}`));
         }
