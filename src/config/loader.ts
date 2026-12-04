@@ -148,9 +148,17 @@ export function loadConfig(
   return config;
 }
 
-/** Stable fingerprint of a config file, stored on scan records. */
+/**
+ * Stable fingerprint of a config file, stored on scan records. A config that
+ * cannot be read still needs a stable fingerprint — otherwise the scan that
+ * failed *because* the config was missing could never be recorded.
+ */
 export function configHash(configPath: string): string {
-  return createHash('sha1').update(readFileSync(configPath)).digest('hex').slice(0, 16);
+  try {
+    return createHash('sha1').update(readFileSync(configPath)).digest('hex').slice(0, 16);
+  } catch {
+    return createHash('sha1').update(`missing:${configPath}`).digest('hex').slice(0, 16);
+  }
 }
 
 // ──────────────────────────────────────────────

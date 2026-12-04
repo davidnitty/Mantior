@@ -2,6 +2,10 @@
 
 Mantior is an AI agent that automatically fixes breaking API changes in consumer codebases.
 
+> New to the codebase, or picking this up after a break? Start with the
+> [resume map](resume-map.md) — it maps what runs, what is built but idle, and the
+> order to rejoin them.
+
 ## What is Mantior?
 
 Mantior:
@@ -83,6 +87,7 @@ mantior status
 | `api.name` | ✅ | Human-readable API name |
 | `api.spec` | ✅ | Path to new OpenAPI spec file |
 | `api.reference_url` | ✅ | URL (or local path) to the current/live spec |
+| `api.protocol` | ❌ | `rest` (default) or `graphql` (SDL diff + client scanning) |
 | `consumers[]` | ✅ | List of consumer repositories |
 | `consumers[].repo` | ✅ | Git URL of the consumer repo |
 | `consumers[].branch` | ✅ | Branch to target for PRs |
@@ -93,6 +98,9 @@ mantior status
 | `rules.pr_labels` | ❌ | Labels to add to PRs |
 | `mappings[]` | ❌ | Custom property mapping rules |
 | `notifications.slack_webhook` | ❌ | Slack webhook URL for alerts |
+| `validation.enabled` | ❌ | Run the consumer's pipeline in the sandbox (default `true`) |
+| `validation.package_manager` | ❌ | `auto`, `npm`, `yarn`, `pnpm`, `pip`, `poetry`, `go` |
+| `validation.steps[]` | ❌ | Ordered validation commands (`name`, `command`, `timeout`, `required`, `parser`) |
 
 ### Environment Variables
 
@@ -117,7 +125,37 @@ mantior status
 | `mantior status` | Shows historical metrics and health |
 | `mantior logs` | Shows recent activity |
 | `mantior autonomy` | Manage autonomy level (1-5) and view decisions |
-| `mantior server` | Runs as a daemon (health + metrics + webhooks) |
+| `mantior server` | Runs as a daemon (health + metrics + webhooks + `/api` surface) |
+
+## Daemon Endpoints
+
+`mantior server` exposes the following (default port `8080`, override with `HEALTH_PORT`):
+
+| Endpoint | Method | Purpose |
+| :--- | :--- | :--- |
+| `/health` | GET | Liveness + version |
+| `/ready` | GET | Readiness (database reachable) |
+| `/metrics` | GET | Prometheus exposition |
+| `/webhook` | POST | GitHub webhook receiver (HMAC-SHA256 verified) |
+| `/webhook/ping` | GET | Webhook liveness check |
+| `/api/audit` | GET | Search the audit trail (`action`, `userId`, `startDate`, `endDate`, `limit`, `offset`) |
+| `/api/audit/export` | GET | Export the audit trail (`format=json\|csv`) |
+| `/api/workflows` | GET | List workflows |
+| `/api/workflows/:id` | GET | Workflow status |
+| `/api/workflows/:id/approve` | POST | Approve a gated step (`{ "stepId": "..." }`) |
+| `/api/workflows/:id/reject` | POST | Reject a gated step (`{ "stepId": "..." }`) |
+| `/api/metrics` | GET | Prometheus exposition (second registry — see the resume map) |
+| `/api/policies` | GET | List active policy rules |
+| `/api/approvals` | GET | Pending approval requests raised by recent runs |
+| `/api/approvals/history` | GET | Resolved approval requests |
+| `/api/approvals/:id` | GET | One approval request |
+| `/api/approvals/:id/approve` | POST | Approve (`{ "approver": "admin", "comment": "..." }`) |
+| `/api/approvals/:id/reject` | POST | Reject (`{ "approver": "admin", "reason": "..." }`) |
+| `/api/autonomy` | GET | Recent enforced autonomy decisions (`limit`) |
+
+> **Note:** the workflow, policy and approval endpoints are backed by the `WorkflowEngine`,
+> `PolicyEngine` and `ApprovalManager` subsystems, which the orchestrator now drives on
+> every run. See [resume-map.md](resume-map.md).
 
 ## Troubleshooting
 

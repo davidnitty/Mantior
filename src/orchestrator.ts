@@ -2,6 +2,7 @@ import { relative } from 'node:path';
 
 import { Octokit } from '@octokit/rest';
 
+import { AuditLogger } from './audit/logger';
 import { AutonomyLevel, AutonomyManager } from './autonomy/levels';
 import { configHash, loadConfig, type MantiorConfig } from './config/loader';
 import { costConfigFromEnv, CostController } from './cost-control';
@@ -9,7 +10,7 @@ import { DiffEngine, type BreakingChange } from './diff/engine';
 import { ConfidenceCalculator } from './fixer/confidence';
 import { DeterministicFixer } from './fixer/deterministic';
 import { LLMRouter } from './fixer/llm-router';
-import { applyTestFixtureFixes } from './fixer/test-fixture-fixer';
+import { applyTestFixtureFixes, type TestFixResult } from './fixer/test-fixture-fixer';
 import { generatePRBody } from './github/pr-body-generator';
 import { PRDeduplicator } from './github/pr-dedupe';
 import { PROpener, type PROpeningResult } from './github/pr-opener';
@@ -18,14 +19,33 @@ import { GraphQLClientScanner } from './graphql/scanner';
 import { logger } from './logger';
 import { errorsTotal, scansTotal } from './metrics';
 import { Notifier } from './notifier';
-import { ASTWalker } from './scanner/ast-walker';
+import { workflowEngine, type WorkflowStep } from './orchestration/workflow';
+import { PolicyEngine } from './policy/engine';
+import { PolicyGate, type GateDecision } from './policy/gate';
+import { approvalManager, type ApprovalManager } from './safety/approvals';
+import { ASTWalker, type CallSite } from './scanner/ast-walker';
 import { RepoCloner } from './scanner/repo-cloner';
 import { MantiorDatabase, type AutonomyLog } from './state/database';
 import { DEFAULT_VALIDATION_STEPS } from './validation/defaults';
 import { ValidationRunner, type ValidationStepResult } from './validation/runner';
 
+/**
+ * Injectable collaborators. Defaults keep the production wiring: the
+ * shared SQLite database, the persisted autonomy level, and the shared
+ * approval manager (so approvals raised by a run reach the dashboard).
+ */
+export interface OrchestratorDependencies {
+  db?: MantiorDatabase;
+  autonomy?: AutonomyManager;
+  approvals?: ApprovalManager;
+}
+
 export interface OrchestratorOptions {
   dryRun?: boolean;
+  /** Environment used for approval gating (defaults to 'development'). */
+  environment?: string;
+  /** Who initiated the run — recorded in the audit trail. */
+  initiator?: string;
 }
 
 export interface OrchestratorResult {
@@ -36,6 +56,10 @@ export interface OrchestratorResult {
   manualInterventions: number;
   errorsCount: number;
   durationSec: number;
+  /** Workflow id for this run — look it up via GET /api/workflows/:id. */
+  workflowId?: string;
+  /** Breaking changes that policy or autonomy refused to automate. */
+  changesRequiringReview?: number;
 }
 
 interface ConsumerOutcome {
@@ -50,9 +74,56 @@ interface ConsumerOutcome {
   error?: string;
 }
 
+/** Per-consumer working state, carried across the workflow steps. */
+interface ConsumerState {
+  repo: string;
+  language: string;
+  branch: string;
+  dir?: string;
+  callSites: CallSite[];
+  fixedFiles: Record<string, string>;
+  manualInterventions: number;
+  fixtureResults: TestFixResult[];
+  validationResults: ValidationStepResult[];
+  prOpened: boolean;
+  prUrl?: string;
+  prNumber?: number;
+  prBranch?: string;
+  error?: string;
+}
+
+/** Everything the workflow steps share while a run is in flight. */
+interface RunState {
+  config: MantiorConfig;
+  changes: BreakingChange[];
+  decisions: GateDecision[];
+  /** Changes the fixer may touch (simulate mode and previews). */
+  fixableChanges: BreakingChange[];
+  /** Changes that will actually be delivered in a pull request. */
+  prChanges: BreakingChange[];
+  consumers: ConsumerState[];
+}
+
+interface StepDependencies {
+  fixer: DeterministicFixer;
+  opener: PROpener;
+  deduper: PRDeduplicator;
+  gate: PolicyGate;
+  canOpenPrs: boolean;
+  fixEnabled: boolean;
+  userLevel: AutonomyLevel;
+  initiator: string;
+  environment: string;
+}
+
 /**
- * The core pipeline: diff → clone consumers → locate call sites → fix →
- * open PRs (direct/fork, deduped), recording every run to SQLite.
+ * The core pipeline, expressed as a workflow.
+ *
+ * Every run is a `WorkflowEngine` workflow with six ordered steps —
+ * diff, gate, scan, fix, validate, pr — and the `PolicyGate` is what
+ * decides, per breaking change, whether the fixer may touch consumer code
+ * at all. That decision used to be written to the audit trail and then
+ * ignored; now it is enforced.
  */
 export class Orchestrator {
   private readonly diffEngine = new DiffEngine();
@@ -60,13 +131,17 @@ export class Orchestrator {
   private readonly cloner = new RepoCloner();
   private readonly walker = new ASTWalker();
   private readonly graphqlScanner = new GraphQLClientScanner();
-  private readonly autonomyManager = new AutonomyManager();
+  private readonly autonomyManager: AutonomyManager;
   private readonly confidenceCalculator = new ConfidenceCalculator();
   private readonly notifier: Notifier;
-  private readonly db = MantiorDatabase.getInstance();
+  private readonly db: MantiorDatabase;
+  private readonly approvals: ApprovalManager;
 
-  constructor(slackWebhook?: string) {
+  constructor(slackWebhook?: string, deps: OrchestratorDependencies = {}) {
     this.notifier = new Notifier(slackWebhook);
+    this.db = deps.db ?? MantiorDatabase.getInstance();
+    this.autonomyManager = deps.autonomy ?? new AutonomyManager(undefined, this.db);
+    this.approvals = deps.approvals ?? approvalManager;
   }
 
   async run(configPath: string, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {
@@ -82,20 +157,6 @@ export class Orchestrator {
       this.recordFailedScan(configPath, message);
       throw error;
     }
-
-    let changes: BreakingChange[];
-    try {
-      changes =
-        config.api.protocol === 'graphql'
-          ? await this.graphqlDiff.compare(config.api.reference_url, config.api.spec)
-          : await this.diffEngine.compare(config.api.reference_url, config.api.spec);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error({ error: message }, 'Diff failed');
-      this.recordFailedScan(configPath, message);
-      throw error;
-    }
-    logger.info({ changeCount: changes.length }, 'Diff complete');
 
     // Risk mitigation (Four Horsemen — Uncontrolled Costs): hard caps on LLM
     // spend, cost-aware model routing, and a HARD STOP once caps are hit.
@@ -116,6 +177,7 @@ export class Orchestrator {
     const deduper = new PRDeduplicator(
       new Octokit({ auth: token ?? '', userAgent: 'Mantior/1.0' }),
     );
+
     const userLevel = this.autonomyManager.getCurrentLevel();
     const canOpenPrs =
       config.rules.auto_pr &&
@@ -123,6 +185,7 @@ export class Orchestrator {
       opener.enabled &&
       userLevel >= AutonomyLevel.EXECUTE_WITH_APPROVAL;
     const fixEnabled = userLevel >= AutonomyLevel.SIMULATE;
+
     if (!canOpenPrs) {
       logger.warn(
         {
@@ -141,92 +204,118 @@ export class Orchestrator {
       );
     }
 
-    // Autonomy audit trail: one decision per breaking change, with the
-    // confidence that justified it (Four Horsemen — Unreliable Actions).
-    const autonomyDecisions: Array<Omit<AutonomyLog, 'id'>> = [];
-    for (const change of changes) {
-      const confidence = this.confidenceCalculator.calculate(change, {});
-      const permissions = this.autonomyManager.getActionPermissions(change, confidence);
-      autonomyDecisions.push({
-        timestamp: new Date().toISOString(),
-        scan_id: 0,
-        change_type: change.type,
-        change_message: change.message,
-        requested_level: userLevel,
-        effective_level: permissions.level,
-        action_taken: permissions.action,
-        confidence_score: confidence.score,
-        requires_approval: permissions.requiresApproval,
-      });
-      logger.info(
-        {
-          change: change.message,
-          level: AutonomyLevel[permissions.level],
-          action: permissions.action,
-          requiresApproval: permissions.requiresApproval,
-          confidence: confidence.score,
-        },
-        'Autonomy check result',
-      );
-    }
+    // The shared approval manager is used on purpose: approvals raised by
+    // a run must show up on the dashboard's /api/approvals queue.
+    const gate = new PolicyGate(
+      new PolicyEngine(new AuditLogger(this.db), this.autonomyManager),
+      this.autonomyManager,
+      this.approvals,
+    );
 
-    const consumers: ConsumerOutcome[] = [];
-    for (const consumer of config.consumers) {
-      const outcome = await this.processConsumer(
-        consumer.repo,
-        consumer.branch,
-        consumer.language,
-        config,
-        changes,
-        fixer,
-        opener,
-        deduper,
-        canOpenPrs,
-        fixEnabled,
+    const state: RunState = {
+      config,
+      changes: [],
+      decisions: [],
+      fixableChanges: [],
+      prChanges: [],
+      consumers: config.consumers.map(consumer => ({
+        repo: consumer.repo,
+        language: consumer.language,
+        branch: consumer.branch,
+        callSites: [],
+        fixedFiles: {},
+        manualInterventions: 0,
+        fixtureResults: [],
+        validationResults: [],
+        prOpened: false,
+      })),
+    };
+
+    const dependencies: StepDependencies = {
+      fixer,
+      opener,
+      deduper,
+      gate,
+      canOpenPrs,
+      fixEnabled,
+      userLevel,
+      initiator: options.initiator ?? 'mantior',
+      environment: options.environment ?? 'development',
+    };
+
+    let workflowId = '';
+    try {
+      const workflow = await workflowEngine.runWorkflow(
+        this.buildSteps(state, dependencies),
+        { configPath },
+        dependencies.initiator,
       );
-      consumers.push(outcome);
-      if (outcome.error) {
-        errorsTotal.inc({ module: 'consumer' });
+      workflowId = workflow.workflowId;
+      if (workflow.status === 'failed' || workflow.status === 'rolled_back') {
+        logger.error(
+          {
+            status: workflow.status,
+            errors: workflow.errors.map(error => error.message),
+          },
+          'Pipeline workflow did not complete',
+        );
       }
+    } finally {
+      // No consumer source code outlives the run — clones are ephemeral.
+      await this.cleanupClones(state);
     }
 
     const durationSec = (Date.now() - started) / 1000;
-    const errorsCount = consumers.filter(consumer => consumer.error !== undefined).length;
-    const prsOpened = consumers.filter(consumer => consumer.prOpened).length;
-    const manualInterventions = consumers.reduce(
-      (total, consumer) => total + consumer.manualInterventions,
-      0,
-    );
+    const errorsCount = state.consumers.filter(consumer => consumer.error !== undefined).length;
+    const prsOpened = state.consumers.filter(consumer => consumer.prOpened).length;
+    const gatedChanges = state.decisions.filter(decision => !decision.applyFix).length;
+    const manualInterventions =
+      state.consumers.reduce((total, consumer) => total + consumer.manualInterventions, 0) +
+      gatedChanges;
     const status =
-      errorsCount === 0 ? 'success' : consumers.length === errorsCount ? 'failed' : 'partial';
+      errorsCount === 0 ? 'success' : state.consumers.length === errorsCount ? 'failed' : 'partial';
+
+    const consumers: ConsumerOutcome[] = state.consumers.map(consumer => ({
+      repo: consumer.repo,
+      language: consumer.language,
+      callSitesFound: consumer.callSites.length,
+      prOpened: consumer.prOpened,
+      prUrl: consumer.prUrl,
+      prNumber: consumer.prNumber,
+      branch: consumer.prBranch,
+      manualInterventions: consumer.manualInterventions,
+      error: consumer.error,
+    }));
 
     this.recordRun(configPath, {
       timestamp: new Date().toISOString(),
       duration: durationSec,
-      changes_detected: changes.length,
-      consumers_scanned: consumers.length,
+      changes_detected: state.changes.length,
+      consumers_scanned: state.consumers.length,
       prs_opened: prsOpened,
       errors_count: errorsCount,
       status,
       consumers,
-      autonomyLogs: autonomyDecisions,
+      autonomyLogs: this.buildAutonomyLogs(state, userLevel),
     });
 
     const summary: OrchestratorResult = {
       status,
-      changesDetected: changes.length,
-      consumersScanned: consumers.length,
+      changesDetected: state.changes.length,
+      consumersScanned: state.consumers.length,
       prsOpened,
       manualInterventions,
       errorsCount,
       durationSec,
+      workflowId,
+      changesRequiringReview: gatedChanges,
     };
 
     await this.notifier.notify({
-      text: `🛡️ Mantior scan finished: ${changes.length} change(s), ${prsOpened} PR(s), ${errorsCount} error(s)`,
+      text: `🛡️ Mantior scan finished: ${state.changes.length} change(s), ${prsOpened} PR(s), ${errorsCount} error(s)`,
       fields: {
         status,
-        changes: String(changes.length),
+        changes: String(state.changes.length),
         prs: String(prsOpened),
         errors: String(errorsCount),
       },
@@ -234,6 +323,311 @@ export class Orchestrator {
 
     logger.info({ ...summary }, 'Orchestrator run completed');
     return summary;
+  }
+
+  // ──────────────────────────────────────────────
+  // WORKFLOW SHAPE
+  // ──────────────────────────────────────────────
+
+  /**
+   * Six ordered steps. Each one is independently observable through
+   * `GET /api/workflows/:id`, and the rollbacks discard the ephemeral
+   * clones if a later step fails.
+   */
+  private buildSteps(state: RunState, deps: StepDependencies): WorkflowStep[] {
+    return [
+      {
+        id: 'diff',
+        name: 'Diff API specifications',
+        action: () => this.diffStep(state),
+      },
+      {
+        id: 'gate',
+        name: 'Evaluate policy and autonomy',
+        dependsOn: ['diff'],
+        action: () => Promise.resolve(this.gateStep(state, deps)),
+      },
+      {
+        id: 'scan',
+        name: 'Locate call sites in consumers',
+        dependsOn: ['gate'],
+        action: () => this.scanStep(state),
+        rollback: () => this.cleanupClones(state),
+      },
+      {
+        id: 'fix',
+        name: 'Apply fixes',
+        dependsOn: ['scan'],
+        action: () => this.fixStep(state, deps),
+        rollback: () => this.cleanupClones(state),
+      },
+      {
+        id: 'validate',
+        name: 'Run validation sandbox',
+        dependsOn: ['fix'],
+        action: () => this.validateStep(state, deps),
+      },
+      {
+        id: 'pr',
+        name: 'Open pull requests',
+        dependsOn: ['validate'],
+        action: () => this.prStep(state, deps),
+      },
+    ];
+  }
+
+  // ──────────────────────────────────────────────
+  // WORKFLOW STEPS
+  // ──────────────────────────────────────────────
+
+  /** Compare the live spec against the spec being shipped. */
+  private async diffStep(state: RunState): Promise<number> {
+    state.changes =
+      state.config.api.protocol === 'graphql'
+        ? await this.graphqlDiff.compare(state.config.api.reference_url, state.config.api.spec)
+        : await this.diffEngine.compare(state.config.api.reference_url, state.config.api.spec);
+    logger.info({ changeCount: state.changes.length }, 'Diff complete');
+    return state.changes.length;
+  }
+
+  /**
+   * Judge every breaking change against the policy rules, the autonomy dial
+   * and the approval gates. The verdict decides what the fixer is allowed to
+   * touch — this is the step that makes the autonomy levels real.
+   */
+  private gateStep(state: RunState, deps: StepDependencies): GateDecision[] {
+    const affectedServices = state.config.consumers.map(consumer => consumer.repo);
+
+    for (const change of state.changes) {
+      const confidence = this.confidenceCalculator.calculate(change, {});
+      const decision = deps.gate.evaluate(change, confidence, {
+        consumerRepo: state.config.api.name,
+        initiator: deps.initiator,
+        autonomyLevel: deps.userLevel,
+        affectedServices,
+        environment: deps.environment,
+        recordApprovals: true,
+      });
+      state.decisions.push(decision);
+
+      logger.info(
+        {
+          change: change.message,
+          type: change.type,
+          level: AutonomyLevel[decision.level],
+          action: decision.action,
+          applyFix: decision.applyFix,
+          requiresReview: decision.requiresReview,
+          confidence: decision.confidence.score,
+        },
+        'Gate decision',
+      );
+    }
+
+    state.fixableChanges = state.decisions
+      .filter(decision => decision.applyFix)
+      .map(decision => decision.change);
+    state.prChanges = state.decisions
+      .filter(decision => decision.openPR)
+      .map(decision => decision.change);
+
+    const gated = state.decisions.filter(decision => !decision.openPR).length;
+    if (gated > 0) {
+      logger.warn(
+        { gated, total: state.decisions.length },
+        'Some changes were not automated and need a human',
+      );
+    }
+
+    return state.decisions;
+  }
+
+  /** Clone each consumer and locate the call sites that reference the changes. */
+  private async scanStep(state: RunState): Promise<number> {
+    let located = 0;
+
+    for (const consumer of state.consumers) {
+      try {
+        consumer.dir = await this.cloner.clone(consumer.repo, consumer.branch);
+        logger.info({ repo: consumer.repo }, 'Cloned consumer repository');
+
+        consumer.callSites =
+          state.config.api.protocol === 'graphql'
+            ? await this.graphqlScanner.findCallSites(consumer.dir, state.changes)
+            : await this.walker.findCallSites(consumer.dir, state.changes, consumer.language);
+
+        located += consumer.callSites.length;
+        logger.info(
+          { repo: consumer.repo, callSites: consumer.callSites.length },
+          'Call sites located',
+        );
+      } catch (error) {
+        consumer.error = error instanceof Error ? error.message : String(error);
+        logger.error({ repo: consumer.repo, error: consumer.error }, 'Consumer processing failed');
+        errorsTotal.inc({ module: 'consumer' });
+      }
+    }
+
+    return located;
+  }
+
+  /** Apply the gated fixes and remediate the test fixtures that go with them. */
+  private async fixStep(state: RunState, deps: StepDependencies): Promise<void> {
+    if (!deps.fixEnabled) {
+      logger.info('Autonomy level: call sites located, but no fixes applied');
+      return;
+    }
+
+    // When a PR will be opened, only the changes that PR actually carries
+    // are applied — what a reviewer approves is exactly what they get. In
+    // simulate / dry-run mode every fixable change is applied to the clone.
+    const changesToFix = deps.canOpenPrs ? state.prChanges : state.fixableChanges;
+
+    for (const consumer of state.consumers) {
+      if (consumer.error !== undefined || consumer.dir === undefined) {
+        continue;
+      }
+
+      try {
+        const outcome = await deps.fixer.applyFixes(consumer.callSites, state.config, changesToFix);
+
+        for (const [absolutePath, content] of Object.entries(outcome.fixedFiles)) {
+          consumer.fixedFiles[toPosix(relative(consumer.dir, absolutePath))] = content;
+        }
+        consumer.manualInterventions = outcome.manualInterventions.length;
+
+        logger.info(
+          {
+            repo: consumer.repo,
+            files: Object.keys(consumer.fixedFiles).length,
+            manual: consumer.manualInterventions,
+          },
+          'Fixes applied',
+        );
+
+        if (Object.keys(consumer.fixedFiles).length > 0) {
+          // Test fixture remediation: update mocks/assertions for renamed
+          // fields, merging the modified test files into the PR's fixed files.
+          const fixtureRun = applyTestFixtureFixes(consumer.dir, changesToFix);
+          for (const [absolutePath, content] of Object.entries(fixtureRun.fixedFiles)) {
+            consumer.fixedFiles[toPosix(relative(consumer.dir, absolutePath))] = content;
+          }
+          consumer.fixtureResults = fixtureRun.results;
+
+          if (fixtureRun.results.length > 0) {
+            logger.info(
+              { repo: consumer.repo, testFiles: fixtureRun.results.length },
+              'Test fixtures updated to match the new API contract',
+            );
+          }
+        }
+      } catch (error) {
+        consumer.error = error instanceof Error ? error.message : String(error);
+        logger.error({ repo: consumer.repo, error: consumer.error }, 'Consumer processing failed');
+        errorsTotal.inc({ module: 'consumer' });
+      }
+    }
+  }
+
+  /**
+   * Run the consumer's validation pipeline inside the Warden sandbox. A
+   * failure never blocks the PR — it only flips the verdict to MANUAL REVIEW
+   * REQUIRED in the body.
+   */
+  private async validateStep(state: RunState, deps: StepDependencies): Promise<void> {
+    if (!deps.canOpenPrs) {
+      return;
+    }
+
+    for (const consumer of state.consumers) {
+      if (consumer.error !== undefined || consumer.dir === undefined) {
+        continue;
+      }
+      if (Object.keys(consumer.fixedFiles).length === 0) {
+        continue;
+      }
+      consumer.validationResults = await this.runValidation(consumer.dir, state.config);
+    }
+  }
+
+  /** Open the deduplicated pull requests. */
+  private async prStep(state: RunState, deps: StepDependencies): Promise<void> {
+    if (!deps.canOpenPrs) {
+      logger.info('PR skipped (disabled, dry-run, or missing token)');
+      return;
+    }
+
+    for (const consumer of state.consumers) {
+      if (consumer.error !== undefined || consumer.dir === undefined) {
+        continue;
+      }
+      if (Object.keys(consumer.fixedFiles).length === 0) {
+        continue;
+      }
+
+      try {
+        const parsed = parseRepoForPr(consumer.repo);
+        if (parsed) {
+          const existing = await deps.deduper.findExistingPR(
+            parsed.owner,
+            parsed.repo,
+            '',
+            state.changes,
+          );
+          if (existing.exists) {
+            logger.info(
+              { repo: consumer.repo, prUrl: existing.prUrl },
+              'PR already open; skipping',
+            );
+            consumer.prOpened = true;
+            consumer.prUrl = existing.prUrl;
+            consumer.prNumber = existing.prNumber;
+            continue;
+          }
+        }
+
+        // Anything the gate held back is named explicitly in the PR body —
+        // Mantior never drops a breaking change silently.
+        const manualReview = state.decisions
+          .filter(decision => !decision.openPR)
+          .map(decision => ({ change: decision.change, reason: decision.reason }));
+
+        const prBody = generatePRBody(
+          state.changes,
+          Object.keys(consumer.fixedFiles),
+          consumer.validationResults,
+          consumer.fixtureResults,
+          {
+            autonomyLevel: deps.userLevel,
+            manualReview,
+          },
+        );
+
+        const result: PROpeningResult = await deps.opener.createPR(
+          consumer.dir,
+          consumer.repo,
+          consumer.branch,
+          consumer.fixedFiles,
+          state.changes,
+          {
+            labels: state.config.rules.pr_labels,
+            reviewers: state.config.rules.default_reviewer
+              ? [state.config.rules.default_reviewer]
+              : undefined,
+            prBody,
+          },
+        );
+
+        consumer.prOpened = true;
+        consumer.prUrl = result.prUrl;
+        consumer.prNumber = result.prNumber;
+        consumer.prBranch = result.branchName;
+      } catch (error) {
+        consumer.error = error instanceof Error ? error.message : String(error);
+        logger.error({ repo: consumer.repo, error: consumer.error }, 'Consumer processing failed');
+        errorsTotal.inc({ module: 'consumer' });
+      }
+    }
   }
 
   // ──────────────────────────────────────────────
@@ -285,144 +679,26 @@ export class Orchestrator {
   }
 
   // ──────────────────────────────────────────────
-  // PER-CONSUMER PIPELINE
-  // ──────────────────────────────────────────────
-
-  private async processConsumer(
-    repo: string,
-    branch: string,
-    language: string,
-    config: MantiorConfig,
-    changes: BreakingChange[],
-    fixer: DeterministicFixer,
-    opener: PROpener,
-    deduper: PRDeduplicator,
-    canOpenPrs: boolean,
-    fixEnabled: boolean,
-  ): Promise<ConsumerOutcome> {
-    let dir: string | undefined;
-    try {
-      dir = await this.cloner.clone(repo, branch);
-      logger.info({ repo }, 'Cloned consumer repository');
-
-      const callSites =
-        config.api.protocol === 'graphql'
-          ? await this.graphqlScanner.findCallSites(dir, changes)
-          : await this.walker.findCallSites(dir, changes, language);
-      logger.info({ repo, callSites: callSites.length }, 'Call sites located');
-
-      if (!fixEnabled) {
-        logger.info({ repo }, 'Autonomy level: call sites located, but no fixes applied');
-        return {
-          repo,
-          language,
-          callSitesFound: callSites.length,
-          prOpened: false,
-          manualInterventions: 0,
-        };
-      }
-
-      const outcome = await fixer.applyFixes(callSites, config, changes);
-      const fixedFiles: Record<string, string> = {};
-      for (const [absolutePath, content] of Object.entries(outcome.fixedFiles)) {
-        fixedFiles[toPosix(relative(dir, absolutePath))] = content;
-      }
-      logger.info(
-        { repo, files: Object.keys(fixedFiles).length, manual: outcome.manualInterventions.length },
-        'Fixes applied',
-      );
-
-      const base: ConsumerOutcome = {
-        repo,
-        language,
-        callSitesFound: callSites.length,
-        prOpened: false,
-        manualInterventions: outcome.manualInterventions.length,
-      };
-
-      if (Object.keys(fixedFiles).length === 0) {
-        return base;
-      }
-
-      // Test fixture remediation: update mocks/assertions for renamed fields,
-      // merging the modified test files into the PR's fixed files.
-      const fixtureRun = applyTestFixtureFixes(dir, changes);
-      for (const [absolutePath, content] of Object.entries(fixtureRun.fixedFiles)) {
-        fixedFiles[toPosix(relative(dir, absolutePath))] = content;
-      }
-      if (fixtureRun.results.length > 0) {
-        logger.info(
-          { repo, testFiles: fixtureRun.results.length },
-          'Test fixtures updated to match the new API contract',
-        );
-      }
-
-      if (!canOpenPrs) {
-        logger.info({ repo }, 'PR skipped (disabled, dry-run, or missing token)');
-        return base;
-      }
-
-      const parsed = parseRepoForPr(repo);
-      if (parsed) {
-        const existing = await deduper.findExistingPR(parsed.owner, parsed.repo, '', changes);
-        if (existing.exists) {
-          logger.info({ repo, prUrl: existing.prUrl }, 'PR already open; skipping');
-          return { ...base, prOpened: true, prUrl: existing.prUrl, prNumber: existing.prNumber };
-        }
-      }
-
-      // Validation sandbox: run after all fixes are on disk, before the PR
-      // opens, against the cloned repo. A failure never blocks the PR — it
-      // only flips the verdict to MANUAL REVIEW REQUIRED in the body.
-      const validationResults = await this.runValidation(dir, config);
-
-      const prBody = generatePRBody(
-        changes,
-        Object.keys(fixedFiles),
-        validationResults,
-        fixtureRun.results,
-      );
-
-      const result: PROpeningResult = await opener.createPR(
-        dir,
-        repo,
-        branch,
-        fixedFiles,
-        changes,
-        {
-          labels: config.rules.pr_labels,
-          reviewers: config.rules.default_reviewer ? [config.rules.default_reviewer] : undefined,
-          prBody,
-        },
-      );
-      return {
-        ...base,
-        prOpened: true,
-        prUrl: result.prUrl,
-        prNumber: result.prNumber,
-        branch: result.branchName,
-      };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      logger.error({ repo, error: message }, 'Consumer processing failed');
-      return {
-        repo,
-        language,
-        callSitesFound: 0,
-        prOpened: false,
-        manualInterventions: 0,
-        error: message,
-      };
-    } finally {
-      if (dir !== undefined) {
-        await this.cloner.cleanup(dir);
-      }
-    }
-  }
-
-  // ──────────────────────────────────────────────
   // PERSISTENCE
   // ──────────────────────────────────────────────
+
+  /** One audit row per breaking change, with the decision that was enforced. */
+  private buildAutonomyLogs(
+    state: RunState,
+    requestedLevel: AutonomyLevel,
+  ): Array<Omit<AutonomyLog, 'id'>> {
+    return state.decisions.map(decision => ({
+      timestamp: new Date().toISOString(),
+      scan_id: 0,
+      change_type: decision.change.type,
+      change_message: decision.change.message,
+      requested_level: requestedLevel,
+      effective_level: decision.level,
+      action_taken: decision.action,
+      confidence_score: decision.confidence.score,
+      requires_approval: decision.requiresReview,
+    }));
+  }
 
   private recordRun(
     configPath: string,
@@ -456,7 +732,7 @@ export class Orchestrator {
         this.db.insertConsumer({
           scan_id: scanId,
           repo: consumer.repo,
-          branch: 'main',
+          branch: consumer.branch ?? 'main',
           language: consumer.language,
           call_sites_found: consumer.callSitesFound,
           pr_opened: consumer.prOpened,
@@ -512,6 +788,25 @@ export class Orchestrator {
       });
     } catch (dbError) {
       logger.error({ error: dbError }, 'Failed to record scan in database');
+    }
+  }
+
+  /** Remove every ephemeral consumer clone. Safe to call more than once. */
+  private async cleanupClones(state: RunState): Promise<void> {
+    for (const consumer of state.consumers) {
+      if (consumer.dir === undefined) {
+        continue;
+      }
+      const dir = consumer.dir;
+      consumer.dir = undefined;
+      try {
+        await this.cloner.cleanup(dir);
+      } catch (error) {
+        logger.warn(
+          { repo: consumer.repo, error: error instanceof Error ? error.message : String(error) },
+          'Consumer cleanup failed',
+        );
+      }
     }
   }
 }

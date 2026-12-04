@@ -155,6 +155,58 @@ describe('WorkflowEngine', () => {
     expect(ctx.output).toBe('approved-output');
   });
 
+  it('runs a workflow to completion and resolves with its context', async () => {
+    const instance = engine();
+    const calls: string[] = [];
+    const ctx = await instance.runWorkflow(
+      [
+        {
+          id: 's1',
+          name: 'step one',
+          action: async () => {
+            calls.push('s1');
+            return 1;
+          },
+        },
+        {
+          id: 's2',
+          name: 'step two',
+          dependsOn: ['s1'],
+          action: async () => {
+            calls.push('s2');
+            return 2;
+          },
+        },
+      ],
+      { seed: true },
+      'tester',
+    );
+
+    expect(ctx.status).toBe('completed');
+    expect(ctx.output).toBe(2);
+    expect(ctx.initiator).toBe('tester');
+    expect(calls).toEqual(['s1', 's2']);
+  });
+
+  it('resolves a failed workflow instead of throwing', async () => {
+    const instance = engine();
+    const ctx = await instance.runWorkflow(
+      [
+        {
+          id: 'boom',
+          name: 'explodes',
+          action: async () => {
+            throw new Error('nope');
+          },
+        },
+      ],
+      null,
+    );
+
+    expect(ctx.status).toBe('rolled_back');
+    expect(ctx.errors[0]?.message).toBe('nope');
+  });
+
   it('fails when approval is rejected', async () => {
     const instance = engine();
     const id = instance.startWorkflow(
