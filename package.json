@@ -1,8 +1,26 @@
 {
   "name": "mantior",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Mantior – AI agent that auto-fixes breaking API changes in consumer codebases.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davidnitty/Mantior.git"
+  },
+  "homepage": "https://github.com/davidnitty/Mantior#readme",
+  "bugs": {
+    "url": "https://github.com/davidnitty/Mantior/issues"
+  },
+  "keywords": [
+    "api",
+    "openapi",
+    "graphql",
+    "breaking-changes",
+    "codemod",
+    "migration",
+    "github-actions",
+    "developer-tools"
+  ],
   "main": "./dist/index.js",
   "bin": {
     "mantior": "./dist/index.js"
@@ -10,6 +28,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "engines": {

@@ -167,6 +167,18 @@ export function setupValidateCommand(program: Command): void {
     });
 }
 
+/**
+ * In --json mode stdout must stay machine-readable, so human-facing chatter
+ * is routed to stderr instead of being mixed into the JSON payload.
+ */
+function output(options: { json?: boolean }, message: string): void {
+  if (options.json) {
+    console.error(message);
+    return;
+  }
+  console.log(message);
+}
+
 interface ScanOptions {
   config?: string;
   json?: boolean;
@@ -180,7 +192,7 @@ export function setupScanCommand(program: Command): void {
     .option('--json', 'Output results in JSON format')
     .action(async (options: ScanOptions) => {
       const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
-      console.log(chalk.blue('🔍 Mantior Scanning...\n'));
+      output(options, chalk.blue('🔍 Mantior Scanning...\n'));
 
       try {
         const config = loadConfig(configPath);
@@ -262,8 +274,8 @@ export function setupFixCommand(program: Command): void {
       const noPr = options.pr === false; // commander: --no-pr sets pr=false
       const dryRun = options.dryRun ?? false;
 
-      console.log(chalk.blue('\n   🛡️  MANTIOR'));
-      console.log(chalk.gray('   Guardians of Your API Evolution.\n'));
+      output(options, chalk.blue('\n   🛡️  MANTIOR'));
+      output(options, chalk.gray('   Guardians of Your API Evolution.\n'));
 
       try {
         if (!process.env.GITHUB_TOKEN && !options.dryRun) {
@@ -273,14 +285,14 @@ export function setupFixCommand(program: Command): void {
         }
 
         const config = loadConfig(configPath);
-        console.log(chalk.gray(`📋 API: ${config.api.name}`));
-        console.log(chalk.gray(`📦 Consumers: ${config.consumers.length}`));
+        output(options, chalk.gray(`📋 API: ${config.api.name}`));
+        output(options, chalk.gray(`📦 Consumers: ${config.consumers.length}`));
 
         if (dryRun) {
-          console.log(chalk.yellow('\n🧪 DRY RUN MODE – No PRs will be opened.\n'));
+          output(options, chalk.yellow('\n🧪 DRY RUN MODE – No PRs will be opened.\n'));
         }
         if (noPr) {
-          console.log(chalk.yellow('\n🚫 PRs disabled --no-pr – fixes applied locally.\n'));
+          output(options, chalk.yellow('\n🚫 PRs disabled --no-pr – fixes applied locally.\n'));
         }
 
         const orchestrator = new Orchestrator(process.env.SLACK_WEBHOOK);
