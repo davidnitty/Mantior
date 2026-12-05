@@ -1,0 +1,20 @@
+# Self-check config used by .github/workflows/mantior.yml.
+#
+# Scans this repository's own fixture specs — no consumer repositories, no
+# GitHub access, no network. Copy this file as a starting point for your own
+# API (docs/index.md has the full configuration reference).
+api:
+  name: "Mantior Fixture API"
+  spec: ./__fixtures__/specs/payment-api-v2.yaml
+  reference_url: ./__fixtures__/specs/payment-api-v1.yaml
+
+consumers: []
+
+security: {}
+
+rules:
+  auto_pr: false
+  pr_labels: ["mantior"]
+
+validation:
+  enabled: false

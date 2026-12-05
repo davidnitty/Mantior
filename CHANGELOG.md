@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to Mantior are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.1.0] - 2026-12-05
+
+### Added
+
+- **Policy gate** (`src/policy/gate.ts`) — one enforceable verdict per breaking change,
+  merging the policy rules, the autonomy dial (per-change overrides + confidence
+  thresholds) and the approval gates. A change the gate refuses is never applied to
+  consumer code.
+- **Workflow-driven pipeline** — every run is now a `WorkflowEngine` workflow with six
+  ordered steps: `diff → gate → scan → fix → validate → pr`. Each step is observable
+  through the dashboard and rolls back the ephemeral clones on failure.
+- **`WorkflowEngine.runWorkflow()`** — awaitable entry point for callers that need the
+  final context; `startWorkflow()` remains for event-driven use. Retained workflows are
+  capped so the daemon cannot leak memory.
+- **Approval queue** — approvals raised by a run are visible on the dashboard, with
+  `/api/approvals`, `/api/approvals/history`, `/api/approvals/:id`,
+  `/api/approvals/:id/approve` and `/api/approvals/:id/reject`.
+- `/api/autonomy` — the enforced per-change decisions.
+- **`mantior.selfcheck.yaml`** + a rewritten scan workflow, so Mantior scans its own
+  fixture specs on every change to them and a regression in the differ fails CI.
+- `CHANGELOG.md`.
+
+### Changed
+
+- The orchestrator is a workflow, not a single procedural method. The per-change autonomy
+  decision is **enforced** rather than only written to the audit trail.
+- The pull request body now lists the changes the gate held back, and states the real
+  autonomy level instead of a hardcoded `4`.
+- `mantior fix` prints how many changes need a human and the workflow id.
+- The orchestrator's collaborators (database, autonomy manager, approval manager) are
+  injectable, which is what makes the pipeline testable end to end.
+- Logs are written to **stderr**, so `--json` output on stdout is pure JSON.
+
+### Fixed
+
+- **`configHash()`** threw on a missing config file, so a scan that failed *because* the
+  config was missing could never be recorded.
+- **`--json`** output was polluted by the CLI banner and by pino log lines, making it
+  unparseable by machine consumers.
+- The npm publish workflow referenced a secret named `NPM_TOKEN`; the repository secret is
+  named `NPM`, so publishing could never have succeeded.
+- The Docker publish workflow built `ghcr.io/davidnitty/Mantior/mantior` — an invalid
+  image name, since registry paths must be lowercase. It also never tagged `:latest` for
+  a release.
+- The scan workflow called `mantior/action@v1`, an action that was never published, so
+  it failed on every run.
+
+## [1.0.0] - 2026-08-26
+
+- Mantior v1: diff → scan → fix → validate → PR for REST/OpenAPIS and GraphQL consumers,
+  with the 1–5 autonomy dial, LLM cost caps, the Warden validation sandbox, test-fixture
+  remediation, verified GitHub webhooks, SQLite state and a Docker image.

@@ -11,16 +11,18 @@ function buildLogger(): PinoLogger {
   const options: LoggerOptions = { level, timestamp: pino.stdTimeFunctions.isoTime };
 
   const usePretty =
-    Boolean(process.stdout.isTTY) && process.env.CI !== 'true' && !process.argv.includes('--json');
+    Boolean(process.stderr.isTTY) && process.env.CI !== 'true' && !process.argv.includes('--json');
 
   if (usePretty) {
     options.transport = {
       target: 'pino-pretty',
-      options: { colorize: true, translateTime: 'SYS:HH:MM:ss' },
+      // stderr, so that stdout stays machine-readable for --json.
+      options: { colorize: true, translateTime: 'SYS:HH:MM:ss', destination: 2 },
     };
   }
 
-  return pino(options);
+  // Logs go to stderr; stdout carries only the command's actual output.
+  return pino(options, pino.destination(2));
 }
 
 export const logger: PinoLogger = buildLogger();

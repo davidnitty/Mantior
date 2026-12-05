@@ -1,30 +1,50 @@
 name: Mantior API Scan
 
-# Sample workflow: run Mantior whenever your API specs change.
-# The `mantior/action@v1` action is the future publish target — until then,
-# run the CLI directly (docker run ghcr.io/davidnitty/mantior/mantior:latest scan) or locally.
+# Self-check: Mantior scans its own fixture specs whenever they (or the
+# differs behind them) change, so a regression in the differ fails CI.
+#
+# This file doubles as the template to copy when you want Mantior to watch
+# your own API — point api.spec / api.reference_url at your specs and list
+# your consumer repositories.
 on:
   push:
+    branches: [main]
     paths:
-      - 'specs/**/*.yaml'
-      - 'specs/**/*.json'
+      - '__fixtures__/specs/**'
+      - 'src/diff/**'
+      - 'src/graphql/**'
+  workflow_dispatch: # Manual trigger
+
+permissions:
+  contents: read
 
 jobs:
   scan:
+    name: Scan fixture specs
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - name: Run Mantior Scan
-        uses: mantior/action@v1
+      - uses: actions/setup-node@v4
         with:
-          config: ./mantior.yaml
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
+          node-version: 20
+          cache: npm
 
-      - name: Check for breaking changes
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the CLI
+        run: npm run build
+
+      - name: Scan the fixture specs (v1 -> v2)
         run: |
-          if [ -f .mantior-report.json ]; then
-            echo "Breaking changes detected. Review the report below."
-            cat .mantior-report.json
-          fi
+          set -euo pipefail
+          node dist/index.js scan --config ./mantior.selfcheck.yaml --json > scan.json
+          node -e "
+            const report = require('./scan.json');
+            if (!report.changes.length) {
+              console.error('Expected the fixture specs to differ, but no changes were detected.');
+              process.exit(1);
+            }
+            console.log('Self-check OK: ' + report.changes.length + ' breaking change(s) detected.');
+          "
