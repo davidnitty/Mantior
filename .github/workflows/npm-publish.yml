@@ -34,6 +34,14 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Diagnose npm authentication
+        run: |
+          set +e
+          echo "token length: ${#NODE_AUTH_TOKEN}"
+          npm whoami --registry https://registry.npmjs.org/
+          echo "whoami exit: $?"
+          npm profile get --registry https://registry.npmjs.org/ 2>&1 | head -20
+
       - name: Publish to npm (skip if already published)
         run: |
           PKG_NAME=$(node -p "require('./package.json').name")
