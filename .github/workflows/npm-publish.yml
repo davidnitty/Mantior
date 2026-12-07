@@ -6,22 +6,29 @@ on:
       - 'v*'
   workflow_dispatch: # Manual trigger
 
+permissions:
+  contents: read
+  id-token: write # Required for npm OIDC trusted publishing (npm >= 11.5.1)
+
 jobs:
   publish:
     runs-on: ubuntu-latest
 
-    permissions:
-      contents: read
-
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          # Node 22 keeps the pinned better-sqlite3 prebuilds usable (no native rebuild)
+          node-version: '22'
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false # A poisoned cache could expose the OIDC token
+
+      - name: Upgrade npm for trusted publishing
+        run: npm install -g npm@11
+        # npm >= 11.5.1 is required for OIDC trusted publishing
 
       - name: Install dependencies
         run: npm ci
@@ -37,18 +44,39 @@ jobs:
       - name: Diagnose npm authentication
         run: |
           set +e
-          echo "token length: ${#NODE_AUTH_TOKEN}"
-          npm whoami --registry https://registry.npmjs.org/
-          echo "whoami exit: $?"
-          npm profile get --registry https://registry.npmjs.org/ 2>&1 | head -20
+          echo "node: $(node --version)"
+          echo "npm:  $(npm --version)"
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "npm token configured: yes (length ${#NODE_AUTH_TOKEN})"
+            npm whoami --registry https://registry.npmjs.org/
+            echo "whoami exit: $?"
+          else
+            echo "npm token configured: no - expecting OIDC trusted publishing"
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
       - name: Publish to npm (skip if already published)
         run: |
           PKG_NAME=$(node -p "require('./package.json').name")
           PKG_VERSION=$(node -p "require('./package.json').version")
           if npm view "$PKG_NAME@$PKG_VERSION" version >/dev/null 2>&1; then
-            echo "Version $PKG_NAME@$PKG_VERSION already published — skipping."
+            echo "::notice::$PKG_NAME@$PKG_VERSION already published - skipping."
+            exit 0
+          fi
+          if [ -z "${NODE_AUTH_TOKEN:-}" ] || [ "${NODE_AUTH_TOKEN}" = "XXXXX-XXXXX-XXXXX-XXXXX" ]; then
+            echo "::notice::No usable npm token found - publishing via OIDC trusted publishing."
+            unset NODE_AUTH_TOKEN
+            printf 'registry=https://registry.npmjs.org/\n' > .npmrc
           else
+            echo "::notice::Publishing with the npm token from the NPM secret."
+          fi
+          if ! npm publish --provenance; then
+            if npm view "$PKG_NAME@$PKG_VERSION" version >/dev/null 2>&1; then
+              echo "::warning::Package published, but provenance generation failed."
+              exit 0
+            fi
+            echo "::warning::Provenance publish failed - retrying without provenance."
             npm publish
           fi
         env:
