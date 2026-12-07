@@ -46,13 +46,23 @@ jobs:
           set +e
           echo "node: $(node --version)"
           echo "npm:  $(npm --version)"
-          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "npm token configured: yes (length ${#NODE_AUTH_TOKEN})"
-            npm whoami --registry https://registry.npmjs.org/
-            echo "whoami exit: $?"
+          RAW="${NODE_AUTH_TOKEN:-}"
+          TRIMMED="$(printf '%s' "$RAW" | tr -d '[:space:]')"
+          echo "token present: $([ -n "$RAW" ] && echo yes || echo no)"
+          echo "token raw length: ${#RAW}"
+          echo "token trimmed length: ${#TRIMMED}"
+          if [ "$RAW" != "$TRIMMED" ]; then
+            echo "token contains whitespace: yes"
           else
-            echo "npm token configured: no - expecting OIDC trusted publishing"
+            echo "token contains whitespace: no"
           fi
+          case "$TRIMMED" in
+            npm_*) echo "token shape: granular access token (npm_ prefix)";;
+            *) echo "token shape: other or legacy";;
+          esac
+          export NODE_AUTH_TOKEN="$TRIMMED"
+          npm whoami --registry https://registry.npmjs.org/
+          echo "whoami exit: $?"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
@@ -64,20 +74,23 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published - skipping."
             exit 0
           fi
-          if [ -z "${NODE_AUTH_TOKEN:-}" ] || [ "${NODE_AUTH_TOKEN}" = "XXXXX-XXXXX-XXXXX-XXXXX" ]; then
+          # A pasted token can carry a trailing newline, which npm rejects as invalid.
+          NODE_AUTH_TOKEN="$(printf '%s' "${NODE_AUTH_TOKEN:-}" | tr -d '[:space:]')"
+          export NODE_AUTH_TOKEN
+          if [ -z "$NODE_AUTH_TOKEN" ] || [ "$NODE_AUTH_TOKEN" = "XXXXX-XXXXX-XXXXX-XXXXX" ]; then
             echo "::notice::No usable npm token found - publishing via OIDC trusted publishing."
             unset NODE_AUTH_TOKEN
             printf 'registry=https://registry.npmjs.org/\n' > .npmrc
           else
-            echo "::notice::Publishing with the npm token from the NPM secret."
+            echo "::notice::Publishing with the npm token from the NPM secret (length ${#NODE_AUTH_TOKEN})."
           fi
-          if ! npm publish --provenance; then
+          if ! npm publish --access public --provenance; then
             if npm view "$PKG_NAME@$PKG_VERSION" version >/dev/null 2>&1; then
               echo "::warning::Package published, but provenance generation failed."
               exit 0
             fi
             echo "::warning::Provenance publish failed - retrying without provenance."
-            npm publish
+            npm publish --access public
           fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
