@@ -1,18 +1,17 @@
 import client from 'prom-client';
 
 import { logger } from '../logger';
+import { register } from '../metrics';
 
-const register = new client.Registry();
-// Jest sets NODE_ENV=test; skip the scrape interval there so it can't keep
-// test workers alive. Production gets default process metrics collection.
-if (process.env.NODE_ENV !== 'test') {
-  client.collectDefaultMetrics({ register });
-}
-
-// ──────────────────────────────────────────────
-// APPLICATION METRICS
-// ──────────────────────────────────────────────
-
+/**
+ * Monitoring metrics. They register on the same registry as the core
+ * counters (`src/metrics.ts`), so /metrics and /api/metrics expose one
+ * consistent view of Mantior.
+ *
+ * mantior_errors_total is intentionally absent here: it has exactly one
+ * definition, in `src/metrics.ts`, so the two endpoints can never disagree
+ * about its labels or its HELP string.
+ */
 export const metrics = {
   apiCalls: new client.Counter({
     name: 'mantior_api_calls_total',
@@ -53,13 +52,6 @@ export const metrics = {
     name: 'mantior_workflow_duration_seconds',
     help: 'Duration of workflows',
     buckets: [5, 10, 30, 60, 120, 300, 600],
-    registers: [register],
-  }),
-
-  errors: new client.Counter({
-    name: 'mantior_errors_total',
-    help: 'Total errors by type',
-    labelNames: ['module', 'type'],
     registers: [register],
   }),
 
