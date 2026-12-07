@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { register as mantiorRegister } from '../../monitoring/metrics';
+import { register as mantiorRegister } from '../../metrics';
 import { MetricsCollector } from '../metrics';
 
 describe('MetricsCollector', () => {

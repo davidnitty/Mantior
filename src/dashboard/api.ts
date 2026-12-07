@@ -1,7 +1,8 @@
 import express, { type Request } from 'express';
 
 import { AuditLogger } from '../audit/logger';
-import { metrics, register } from '../monitoring/metrics';
+import { metricsContent } from '../metrics';
+import { metrics } from '../monitoring/metrics';
 import { workflowEngine } from '../orchestration/workflow';
 import { PolicyEngine } from '../policy/engine';
 import { approvalManager } from '../safety/approvals';
@@ -130,13 +131,13 @@ router.post('/workflows/:id/reject', (req, res) => {
 });
 
 // ──────────────────────────────────────────────
-// GET /api/metrics (monitoring registry, incl. default metrics)
+// GET /api/metrics (shared registry, incl. default metrics)
 // ──────────────────────────────────────────────
 
 router.get('/metrics', async (_req, res) => {
   try {
     res.set('Content-Type', 'text/plain; version=0.0.4');
-    res.end(await register.metrics());
+    res.end(await metricsContent());
   } catch (error) {
     res.status(500).json({ error: errorMessage(error) });
   }

@@ -1,7 +1,7 @@
 import client from 'prom-client';
 
 import { logger } from '../logger';
-import { register as mantiorRegister } from '../monitoring/metrics';
+import { register as mantiorRegister } from '../metrics';
 
 export interface ProductMetrics {
   // Incident Metrics
