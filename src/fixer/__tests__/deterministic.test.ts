@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import type { MantiorConfig } from '../../config/loader';
 import type { BreakingChange } from '../../diff/engine';
+import { SchemaContextProvider } from '../../knowledge/schema-context';
 import type { CallSite } from '../../scanner/ast-walker';
 import { DeterministicFixer, FixComplexity } from '../deterministic';
 
@@ -188,6 +189,72 @@ describe('DeterministicFixer', () => {
 
         expect(outcome.fixedFiles[filePath]).toContain('user_uuid');
         expect(outcome.manualInterventions).toHaveLength(0);
+      } finally {
+        globalThis.fetch = originalFetch;
+        rmSync(testDir, { recursive: true, force: true });
+      }
+    });
+
+    it('passes the target API schema to the LLM', async () => {
+      let capturedPrompt = '';
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = ((_url: string, init: { body: string }) => {
+        const body = JSON.parse(init.body) as { messages: Array<{ content: string }> };
+        capturedPrompt = body.messages[1]?.content ?? '';
+        return {
+          ok: true,
+          status: 200,
+          json: () => ({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    success: true,
+                    fixedCode: 'const total = response.user_uuid;',
+                    confidence: 90,
+                    explanation: 'renamed',
+                  }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 50, completion_tokens: 20 },
+          }),
+        };
+      }) as unknown as typeof fetch;
+
+      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-schema-'));
+      const filePath = join(testDir, 'payment.ts');
+      writeFileSync(filePath, 'const total = response.user_id;\n', 'utf8');
+
+      try {
+        const fixer = new DeterministicFixer('sk-test');
+        const change = {
+          type: 'property_removed',
+          property: 'user_id',
+          severity: 'breaking',
+          message: 'user_id removed',
+        } as BreakingChange;
+        const callSite: CallSite = {
+          file: filePath,
+          line: 1,
+          column: 11,
+          node: null,
+          change,
+          matchText: 'response.user_id',
+          context: {
+            surroundingCode: 'const total = response.user_id;',
+            objectChain: ['response', 'user_id'],
+          },
+        };
+
+        const provider = await SchemaContextProvider.create(
+          join(process.cwd(), '__fixtures__', 'specs', 'payment-api-v2.yaml'),
+        );
+        const outcome = await fixer.applyFixes([callSite], config, [change], provider);
+
+        expect(outcome.manualInterventions).toHaveLength(0);
+        expect(capturedPrompt).toContain('## Target API Schema');
+        expect(capturedPrompt).toContain('API: Payment API 2.0.0');
       } finally {
         globalThis.fetch = originalFetch;
         rmSync(testDir, { recursive: true, force: true });
