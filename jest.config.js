@@ -30,7 +30,6 @@ module.exports = {
     // Integration-only surfaces (need live git repo / real tokens / GitHub):
     '!src/scanner/repo-cloner.ts',
     '!src/webhook/setup.ts',
-    '!src/platforms/**',
   ],
 
   moduleNameMapper: {

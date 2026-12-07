@@ -1,6 +1,6 @@
 # Mantior — Resume Map
 
-**Written:** 2026-12-04 · **Covers:** the wiring pass (21 upstream commits + this work)
+**Written:** 2026-12-04 · **Updated:** 2026-12-08 · **Covers:** the wiring pass (21 upstream commits + this work)
 
 This document exists because the codebase had **two layers that were never joined**. Reading
 the source top-to-bottom felt confusing precisely because a large amount of finished,
@@ -15,8 +15,8 @@ idle, and what to do next.
 | :--- | :--- |
 | Type-check | clean — `tsc --noEmit`, exit 0 |
 | Lint | clean — `eslint --max-warnings=0`, exit 0 |
-| Tests | 272 passing / 274 (46 suites passed, 2 skipped) |
-| Coverage | 77.89% statements · 61.39% branches · 79.9% functions |
+| Tests | 293 passing / 295 (49 suites passed, 2 skipped) |
+| Coverage | 79.74% statements · 63.05% branches · 81.72% functions |
 | Workflow coverage | `src/orchestrator.ts` 66.9% (was 11.9%) |
 
 **Mantior v1 shipped. The wiring pass is now done**: the `WorkflowEngine`,
@@ -138,14 +138,10 @@ These remain unwired. They are real, tested code, but nothing calls them.
 | `src/safety/timeouts.ts` | per-operation timeouts (the workflow engine has its own) |
 | `src/safety/rate-limit.ts` | per-scope rate limiting (the LLM path has its own) |
 | `src/safety/cost-control.ts` | **duplicate** of `src/cost-control.ts` — see below |
-| `src/tools/testing.ts` | duplicate of the validation runner; also 0% covered |
-| `src/tools/rollback.ts` | reverts a merged PR — 0% covered |
 | `src/connectors/*` | retry + audit HTTP connectors; the diff engine uses raw axios |
-| `src/knowledge/specs.ts` | spec registry; the LLM fixer gets **no schema context** |
 | `src/knowledge/runbooks.ts` | incident procedures; automated steps are placeholders |
-| `src/platforms/platform.interface.ts` | the seam for GitLab / Bitbucket — no implementation |
-| `src/core/index.ts` | barrel export, imported by nobody |
-| `src/monitoring/metrics.ts` | 10 rich metrics on a second registry, never scraped |
+| `src/validation/report.ts` | report rendering; nothing consumes it yet |
+| `src/monitoring/metrics.ts` | 8 metrics on the shared registry; only `activeWorkflows` and `workflowDuration` have producers |
 
 ---
 
@@ -154,29 +150,33 @@ These remain unwired. They are real, tested code, but nothing calls them.
 | Concern | Running | Idle duplicate | Verdict |
 | :--- | :--- | :--- | :--- |
 | Cost control | `src/cost-control.ts` (SQLite-backed, **used**) | `src/safety/cost-control.ts` — also exports a class named `CostController` | delete the idle one |
-| Metrics | `src/metrics.ts` (4 counters, `/metrics`) | `src/monitoring/metrics.ts` (10 metrics, `/api/metrics`) | merge into one registry |
+| Metrics | `src/metrics.ts` — **one registry** behind `/metrics` and `/api/metrics` | — | resolved: merged into a single registry |
 | Diff | `src/diff/engine.ts` (**used**) | `src/knowledge/specs.ts` `compareSpecs` (endpoints only) | keep the engine |
-| Tests | `src/validation/runner.ts` (sandboxed, **used**) | `src/tools/testing.ts` (unsandboxed) | keep the runner |
+| Tests | `src/validation/runner.ts` (sandboxed, **used**) | — | resolved: the unsandboxed twin was deleted |
 | Policy | `src/policy/gate.ts` + `engine.ts` + `autonomy/levels.ts` (**used**) | — | resolved by the wiring pass |
 
-### The metrics split-brain is a live bug
+### The metrics split-brain is fixed
 
-Both registries define a metric **named** `mantior_errors_total` with **different label
-sets** — `{module}` in one, `{module,type}` in the other. The moment they are merged,
-Prometheus rejects the scrape with a duplicate-name error. Fix the label sets *before*
-consolidating. Meanwhile `/metrics` — the endpoint an operator would point Prometheus at
-— exposes only 4 counters and none of the interesting ones.
+Both registries defined a metric **named** `mantior_errors_total` with **different label
+sets** — `{module}` in one, `{module,type}` in the other — which Prometheus rejects as an
+inconsistent scrape, and which prom-client refuses to register twice. There is now **one**
+registry (`src/metrics.ts`): the monitoring copy of the counter had no call sites and was
+deleted, the live series `mantior_errors_total{module="..."}` is unchanged, and `/metrics`
+and `/api/metrics` serve the same exposition.
 
 ---
 
 ## 7. The biggest remaining opportunity
 
-**The LLM fixer has no schema context.** `buildPrompt()` in
-`src/fixer/llm-fallback.ts` sends the call site and the change message, and nothing
-else. The model is asked to produce a fix for a contract it cannot see. Feeding
-`SpecRepository` (or the parsed new spec) into the prompt is the single
-highest-leverage quality improvement left in the codebase, and `src/knowledge/specs.ts`
-already exists to do it.
+**The LLM fixer now gets schema context.** `buildPrompt()` in
+`src/fixer/llm-fallback.ts` used to send the call site and the change message and
+nothing else, so the model was asked to fix a contract it could not see.
+`src/knowledge/schema-context.ts` now renders the target API's endpoints and schemas for
+the change being fixed, and the prompt cache is keyed by the change *and* the schema, so
+a fix for one rename can never be replayed for another.
+
+What is left: the LLM path is still only a fallback for medium/high-complexity changes,
+and the deterministic fixer does not consume the same context.
 
 ---
 
@@ -189,4 +189,5 @@ already exists to do it.
 5. `src/orchestration/workflow.ts` — the engine that runs the steps
 6. `src/dashboard/api.ts` — the API surface over all of it
 
-Then read `src/core/index.ts` as a **table of contents for the idle layer**, not live code.
+Section 5 is the table of contents for the idle layer. (The `src/core/index.ts`
+barrel that used to list it was deleted — nothing imported it.)

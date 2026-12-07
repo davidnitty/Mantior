@@ -97,8 +97,8 @@ workflows stay in memory so the dashboard can list them, capped at the most rece
 - `pr-opener.ts` — direct-branch strategy with automatic fork fallback.
 - `pr-dedupe.ts` — never opens duplicate PRs; closes stale ones.
 - `pr-monitor.ts` — waits for CI checks.
-- `platforms/platform.interface.ts` — the seam GitLab (v2) and Bitbucket (v3)
-  implementations will satisfy.
+- GitLab (v2) and Bitbucket (v3) clients land in `src/platforms/`; the platform
+  seam is introduced together with the first real implementation.
 
 ### Database (`src/state/database.ts`)
 SQLite at `~/.mantior/mantior.db`. Tables: `scans`, `prs`, `errors`, `metrics`,
