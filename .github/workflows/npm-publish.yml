@@ -41,6 +41,10 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify the package manifest
+        run: |
+          node -e "const p=require('./package.json');const b=(p.bin||{}).mantior||'';if(!b){console.error('bin.mantior is missing');process.exit(1)}if(b.startsWith('./')){console.error('bin.mantior must not start with ./ (npm 11 drops it): '+b);process.exit(1)}if(!require('fs').existsSync(b)){console.error('bin target is missing: '+b);process.exit(1)}console.log('manifest ok: '+b)"
+
       - name: Diagnose npm authentication
         run: |
           set +e
