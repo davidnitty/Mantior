@@ -16,6 +16,7 @@ import { PRDeduplicator } from './github/pr-dedupe';
 import { PROpener, type PROpeningResult } from './github/pr-opener';
 import { GraphQLDiffEngine } from './graphql/diff';
 import { GraphQLClientScanner } from './graphql/scanner';
+import { SchemaContextProvider } from './knowledge/schema-context';
 import { logger } from './logger';
 import { errorsTotal, scansTotal } from './metrics';
 import { Notifier } from './notifier';
@@ -102,6 +103,8 @@ interface RunState {
   /** Changes that will actually be delivered in a pull request. */
   prChanges: BreakingChange[];
   consumers: ConsumerState[];
+  /** The target API the fixer migrates consumers to, when it can be read. */
+  schemaProvider?: SchemaContextProvider;
 }
 
 interface StepDependencies {
@@ -387,6 +390,16 @@ export class Orchestrator {
         ? await this.graphqlDiff.compare(state.config.api.reference_url, state.config.api.spec)
         : await this.diffEngine.compare(state.config.api.reference_url, state.config.api.spec);
     logger.info({ changeCount: state.changes.length }, 'Diff complete');
+
+    // The LLM fixer has to see the API the consumer must migrate TO, not
+    // just a description of how it changed. The target spec is loaded once
+    // per run and narrowed per breaking change. GraphQL SDL is not an
+    // OpenAPI document, so it carries no schema context.
+    state.schemaProvider =
+      state.config.api.protocol === 'graphql'
+        ? undefined
+        : await SchemaContextProvider.create(state.config.api.spec);
+
     return state.changes.length;
   }
 
@@ -489,7 +502,12 @@ export class Orchestrator {
       }
 
       try {
-        const outcome = await deps.fixer.applyFixes(consumer.callSites, state.config, changesToFix);
+        const outcome = await deps.fixer.applyFixes(
+          consumer.callSites,
+          state.config,
+          changesToFix,
+          state.schemaProvider,
+        );
 
         for (const [absolutePath, content] of Object.entries(outcome.fixedFiles)) {
           consumer.fixedFiles[toPosix(relative(consumer.dir, absolutePath))] = content;

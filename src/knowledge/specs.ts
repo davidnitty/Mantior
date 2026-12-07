@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import axios from 'axios';
 import { load as loadYaml } from 'js-yaml';
 
 import { AuditLogger } from '../audit/logger';
@@ -20,6 +21,8 @@ export interface EndpointInfo {
   summary: string;
   parameters: unknown[];
   responses: Record<string, unknown>;
+  /** Request body definition, when the operation declares one. */
+  requestBody?: Record<string, unknown>;
 }
 
 export interface DiffResult {
@@ -37,8 +40,28 @@ export class SpecRepository {
     this.audit = audit;
   }
 
+  /**
+   * Load a spec from a local file, an http(s) URL, or an already-parsed
+   * document. A Mantior config may point the new spec at any of the three,
+   * so the fixer needs the same flexibility the diff engine has.
+   */
+  async loadSpecSource(source: string | Record<string, unknown>): Promise<APISpec> {
+    if (typeof source !== 'string') {
+      return this.storeSpec(source, '');
+    }
+    if (/^https?:\/\//i.test(source)) {
+      const response = await axios.get<string>(source, { responseType: 'text' });
+      return this.storeSpec(loadYaml(response.data) as Record<string, unknown>, source);
+    }
+    return this.loadSpec(source);
+  }
+
   loadSpec(path: string): APISpec {
     const content = loadYaml(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    return this.storeSpec(content, path);
+  }
+
+  private storeSpec(content: Record<string, unknown>, path: string): APISpec {
     const info = asRecord(content.info);
     const title = typeof info.title === 'string' ? info.title : 'Unnamed API';
     const version = typeof info.version === 'string' ? info.version : '1.0.0';
@@ -77,6 +100,7 @@ export class SpecRepository {
           summary: typeof detail.summary === 'string' ? detail.summary : '',
           parameters: Array.isArray(detail.parameters) ? detail.parameters : [],
           responses: asRecord(detail.responses),
+          requestBody: asRecord(detail.requestBody),
         });
       }
     }
@@ -115,7 +139,7 @@ export class SpecRepository {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+export function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};

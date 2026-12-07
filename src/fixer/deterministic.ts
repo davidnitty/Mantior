@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import type { MantiorConfig } from '../config/loader';
 import type { BreakingChange } from '../diff/engine';
+import type { SchemaContextProvider } from '../knowledge/schema-context';
 import { logger } from '../logger';
 import { fixAttempts } from '../metrics';
 import type { CallSite } from '../scanner/ast-walker';
@@ -51,6 +52,7 @@ export class DeterministicFixer {
     callSites: CallSite[],
     config: MantiorConfig,
     changes: BreakingChange[],
+    schemaProvider?: SchemaContextProvider,
   ): Promise<FixOutcome> {
     const fixedFiles: Record<string, string> = {};
     const originalContents: Record<string, string> = {};
@@ -100,7 +102,14 @@ export class DeterministicFixer {
         (complexity === FixComplexity.MEDIUM || complexity === FixComplexity.HIGH) &&
         this.llm !== undefined
       ) {
-        const llmResult = await this.attemptLlm(site, content, config, complexity);
+        const llmResult = await this.attemptLlm(
+          site,
+          content,
+          config,
+          complexity,
+          schemaProvider,
+          changes,
+        );
         if (llmResult.kind === 'applied') {
           fixedFiles[absolutePath] = llmResult.content;
           continue;
@@ -167,6 +176,8 @@ export class DeterministicFixer {
     content: string,
     config: MantiorConfig,
     complexity: FixComplexity,
+    schemaProvider?: SchemaContextProvider,
+    changes: BreakingChange[] = [],
   ): Promise<
     | { kind: 'applied'; content: string }
     | { kind: 'low-confidence' }
@@ -187,6 +198,7 @@ export class DeterministicFixer {
           newRef: config.api.spec,
           consumerLanguage: this.consumerLanguageFor(config, site),
           filePath: site.file,
+          schema: schemaProvider?.contextFor(site.change, changes),
         },
         complexity,
       );

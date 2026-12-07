@@ -1,4 +1,5 @@
 import type { BreakingChange } from '../diff/engine';
+import { renderSchemaContext, type SchemaContext } from '../knowledge/schema-context';
 import { logger } from '../logger';
 import { fixAttempts } from '../metrics';
 import type { CallSite } from '../scanner/ast-walker';
@@ -21,6 +22,11 @@ export interface LLMContext {
   newRef?: string;
   consumerLanguage?: string;
   filePath?: string;
+  /**
+   * The target API shape the consumer must migrate to. Without it the model
+   * has to guess the new field names and types from prose alone.
+   */
+  schema?: SchemaContext;
 }
 
 export interface LLMCallResult {
@@ -77,7 +83,12 @@ export class LLMFallback {
       };
     }
 
-    const cacheKey = `${callSite.file}:${callSite.line}:${callSite.change.type}`;
+    const cacheKey = [
+      callSite.file,
+      callSite.line,
+      changeIdentity(change),
+      schemaIdentity(context.schema),
+    ].join(':');
     const cached = this.cache.get(cacheKey);
     if (cached) {
       return cached;
@@ -171,6 +182,11 @@ export class LLMFallback {
     const endLine = Math.min(lines.length, callSite.line + 10);
     const surroundingCode = lines.slice(startLine, endLine).join('\n');
 
+    const schemaSection =
+      context.schema === undefined
+        ? ''
+        : '## Target API Schema\n' + renderSchemaContext(context.schema) + '\n';
+
     return `
 You are an expert API migration assistant for Mantior.
 
@@ -185,7 +201,7 @@ Message: ${change.message}${change.property ? `\nOld Property: ${change.property
 Language: ${context.consumerLanguage ?? 'typescript'}
 File: ${context.filePath ?? callSite.file}
 
-\`\`\`
+${schemaSection}\`\`\`
 ${surroundingCode}
 \`\`\`
 
@@ -291,4 +307,31 @@ function envNumber(value: string | undefined, fallback: number): number {
   }
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+/**
+ * Identity of a change for the response cache.
+ *
+ * The change type alone is not enough: two different renames on the same line
+ * are two different fixes, and replaying one for the other silently corrupts
+ * the consumer's code.
+ */
+function changeIdentity(change: BreakingChange): string {
+  return [
+    change.type,
+    change.property ?? '',
+    change.newProperty ?? '',
+    change.oldValue ?? '',
+    change.newValue ?? '',
+    change.path ?? '',
+    change.schema ?? '',
+  ].join('|');
+}
+
+/**
+ * Identity of the target API, so a fix computed against one spec version is
+ * never reused for another.
+ */
+function schemaIdentity(schema: SchemaContext | undefined): string {
+  return schema === undefined ? 'no-schema' : schema.apiName + '@' + schema.apiVersion;
 }
