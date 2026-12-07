@@ -60,9 +60,18 @@ jobs:
             npm_*) echo "token shape: granular access token (npm_ prefix)";;
             *) echo "token shape: other or legacy";;
           esac
-          export NODE_AUTH_TOKEN="$TRIMMED"
-          npm whoami --registry https://registry.npmjs.org/
-          echo "whoami exit: $?"
+          if [ -n "$TRIMMED" ]; then
+            echo "token fingerprint: $(printf '%s' "$TRIMMED" | sha256sum | cut -c1-16)"
+            export NODE_AUTH_TOKEN="$TRIMMED"
+            echo "--- raw registry response for GET /-/whoami ---"
+            WHOAMI_STATUS=$(curl -sS -o whoami.json -w '%{http_code}' -H "Authorization: Bearer $TRIMMED" https://registry.npmjs.org/-/whoami || echo curl_failed)
+            echo "http status: $WHOAMI_STATUS"
+            cat whoami.json
+            echo ""
+            echo "--- npm whoami ---"
+            npm whoami --registry https://registry.npmjs.org/
+            echo "whoami exit: $?"
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM }}
 
