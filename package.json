@@ -23,7 +23,7 @@
   ],
   "main": "./dist/index.js",
   "bin": {
-    "mantior": "./dist/index.js"
+    "mantior": "dist/index.js"
   },
   "files": [
     "dist",
