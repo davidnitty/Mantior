@@ -55,6 +55,7 @@ docker run --rm \
 | `mantior status` | Historical metrics from SQLite |
 | `mantior logs` | Recent activity (`--tail N`, `--json`) |
 | `mantior autonomy` | Set/view autonomy level 1–5 + decision audit (`--list`, `--set`, `--logs`, `--export`) |
+| `mantior rollback` | Undo the PRs Mantior opened (`--dry-run`, `--scan`, `--pr`, `--repo`) |
 | `mantior server` | Daemon: `/health`, `/metrics`, `/webhook` |
 
 ## How the fixes work
@@ -77,6 +78,28 @@ mantior autonomy --set 4
 mantior autonomy --logs --tail 20
 mantior autonomy --export report.json
 ```
+
+## Rolling back
+
+Every migration PR Mantior opened is recorded, so a bad batch can be undone from
+the CLI — no config file needed, only a GitHub token:
+
+```bash
+mantior rollback --dry-run          # what would happen
+mantior rollback                    # undo the latest scan
+mantior rollback --scan 12          # undo one scan
+mantior rollback --pr 42            # undo a single pull request
+mantior rollback --repo acme/web    # only one consumer
+```
+
+An **open** migration PR is closed and its branch deleted. A **merged** one gets a
+compensating PR that reverts the merge commit — Mantior never merges anything
+itself, so the undo is reviewed like every other change. A PR that was closed
+without merging is skipped: nothing happened, nothing to undo.
+
+The whole set is inspected before anything is touched, and if one step fails the
+steps that already succeeded are undone again — a rollback never leaves half of the
+work applied.
 
 ## Configuration
 
@@ -132,12 +155,12 @@ npm run build        # tsc → dist/
 
 ## Roadmap
 
-**v1 — shipped.** GitHub · TS + Python consumers · 8 CLI commands · REST **and** GraphQL · verified webhooks · SQLite state · validation sandbox · test-fixture remediation · autonomy dial · LLM cost caps · Docker.
+**v1 — shipped.** GitHub · TS + Python consumers · 9 CLI commands · REST **and** GraphQL · verified webhooks · SQLite state · validation sandbox · test-fixture remediation · autonomy dial · LLM cost caps · Docker.
 
-**v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits,
-and the rollback plans behind `mantior rollback`. See [docs/resume-map.md](docs/resume-map.md).
+**v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
+See [docs/resume-map.md](docs/resume-map.md).
 
-**v2 — reach.** GitLab · GitHub Enterprise · Bitbucket · Azure DevOps (all four behind a `PlatformClient` seam introduced with the first real implementation) · real OpenTelemetry SDK · config schema + watcher · `mantior rollback` CLI.
+**v2 — reach.** GitLab · GitHub Enterprise · Bitbucket · Azure DevOps (all four behind a `PlatformClient` seam introduced with the first real implementation) · real OpenTelemetry SDK · config schema + watcher.
 
 **Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
 

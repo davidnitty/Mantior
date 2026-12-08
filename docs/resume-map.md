@@ -131,7 +131,6 @@ These remain unwired. They are real, tested code, but nothing calls them.
 
 | Module | Why it is still idle |
 | :--- | :--- |
-| `src/safety/rollback.ts` | compensating-action plans; `mantior rollback` will use them |
 | `src/safety/timeouts.ts` | per-operation timeouts (the workflow engine has its own) |
 | `src/safety/rate-limit.ts` | per-scope rate limiting (the LLM path has its own) |
 | `src/safety/audit.ts` | safety-specific audit entries |
@@ -153,6 +152,7 @@ the pipeline:
 | `src/safety/permissions.ts` | the decision layer caps a **production** run at "PR with human approval" — the agent identity holds no production grant |
 | `src/safety/idempotency.ts` | the per-consumer loop: the same consumer, branch, target API and change set is fixed once, and a replay reuses the cached fix |
 | `src/safety/dry-run.ts` | `--dry-run` is a real simulation: the fix is produced, the before/after state is captured, the consumer's own pipeline runs against it, and the run reports what would have changed |
+| `src/safety/rollback.ts` | `mantior rollback`: the compensation plans that undo the migration PRs Mantior opened — and the undo hook that unwinds a partially applied rollback |
 
 Two bugs fell out of the wiring:
 

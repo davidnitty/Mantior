@@ -9,6 +9,7 @@ import {
   setupGlobalCommands,
   setupInitCommand,
   setupLogsCommand,
+  setupRollbackCommand,
   setupScanCommand,
   setupServerCommand,
   setupStatusCommand,
@@ -30,6 +31,7 @@ setupScanCommand(program);
 setupFixCommand(program);
 setupStatusCommand(program);
 setupLogsCommand(program);
+setupRollbackCommand(program);
 setupServerCommand(program);
 
 // Show help when run with no arguments.

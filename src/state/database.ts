@@ -617,7 +617,8 @@ export class MantiorDatabase {
     return entries.slice(0, limit);
   }
 
-  private getLatestPRs(limit: number): PRRecord[] {
+  /** The most recently opened pull requests, across every scan. */
+  getLatestPRs(limit: number): PRRecord[] {
     return this.db
       .prepare('SELECT * FROM prs ORDER BY created_at DESC LIMIT ?')
       .all(limit) as unknown as PRRecord[];
