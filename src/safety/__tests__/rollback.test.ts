@@ -93,6 +93,60 @@ describe('RollbackManager', () => {
     expect(m.getPlan(id)?.status).toBe('failed');
   });
 
+  it('undoes the steps that succeeded when one of them fails', async () => {
+    const m = manager();
+    const undone: string[] = [];
+    const id = m.createPlan('deploy', [
+      {
+        id: 'ok',
+        type: 'revert',
+        description: '',
+        execute: async () => {},
+        revert: async () => {
+          undone.push('ok');
+        },
+      },
+      {
+        id: 'bad',
+        type: 'revert',
+        description: '',
+        execute: async () => {
+          throw new Error('undo failed');
+        },
+      },
+    ]);
+
+    await expect(m.executePlan(id)).rejects.toThrow('Rollback completed with 1 errors');
+
+    expect(undone).toEqual(['ok']);
+    expect(m.getPlan(id)?.status).toBe('failed');
+  });
+
+  it('reports a failed undo', async () => {
+    const m = manager();
+    const id = m.createPlan('deploy', [
+      {
+        id: 'ok',
+        type: 'revert',
+        description: '',
+        execute: async () => {},
+        revert: async () => {
+          throw new Error('cannot undo');
+        },
+      },
+      {
+        id: 'bad',
+        type: 'revert',
+        description: '',
+        execute: async () => {
+          throw new Error('undo failed');
+        },
+      },
+    ]);
+
+    await expect(m.executePlan(id)).rejects.toThrow('Rollback completed with 2 errors');
+  });
+
   it('throws for unknown plans', async () => {
     await expect(manager().executePlan('nope')).rejects.toThrow('Rollback plan not found');
   });

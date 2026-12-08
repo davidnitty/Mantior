@@ -69,11 +69,13 @@ export class RollbackManager {
 
     plan.status = 'executing';
     const errors: string[] = [];
+    const executed: RollbackStep[] = [];
 
     for (let i = plan.steps.length - 1; i >= 0; i--) {
       const step = plan.steps[i];
       try {
         await step.execute();
+        executed.push(step);
         this.audit.logAction({
           action: 'rollback_step_executed',
           metadata: {
@@ -94,6 +96,37 @@ export class RollbackManager {
             error: message,
           },
         });
+      }
+    }
+
+    // Undo what was applied: a half-applied rollback is worse than none.
+    // Every executed step carries its own undo, run in reverse order.
+    if (errors.length > 0) {
+      for (const step of executed.slice().reverse()) {
+        if (!step.revert) {
+          continue;
+        }
+        try {
+          await step.revert();
+          this.audit.logAction({
+            action: 'rollback_step_undone',
+            metadata: {
+              planId,
+              stepId: step.id,
+            },
+          });
+        } catch (undoError) {
+          const message = undoError instanceof Error ? undoError.message : String(undoError);
+          errors.push('Undo of step ' + step.id + ' failed: ' + message);
+          this.audit.logAction({
+            action: 'rollback_step_undo_failed',
+            metadata: {
+              planId,
+              stepId: step.id,
+              error: message,
+            },
+          });
+        }
       }
     }
 

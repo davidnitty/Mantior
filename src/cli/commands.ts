@@ -13,6 +13,7 @@ import { getVersion } from '../version';
 
 import { autonomyCommand } from './autonomy-command';
 import { logsCommand } from './logs-command';
+import { rollbackCommand } from './rollback-command';
 import { statusCommand } from './status-command';
 
 // ──────────────────────────────────────────────
@@ -425,6 +426,39 @@ export function setupAutonomyCommand(program: Command): void {
 interface ServerOptions {
   port?: string;
   watch?: boolean;
+}
+
+interface RollbackOptions {
+  config?: string;
+  scan?: string;
+  pr?: string;
+  repo?: string;
+  dryRun?: boolean;
+  json?: boolean;
+}
+
+export function setupRollbackCommand(program: Command): void {
+  program
+    .command('rollback')
+    .description('Undo the pull requests Mantior opened (close them, or revert a merged one)')
+    .option('-c, --config <path>', 'Path to config file (used for the GitHub token)')
+    .option('--scan <id>', 'Scan whose pull requests to roll back (defaults to the latest)')
+    .option('--pr <number>', 'Roll back a single pull request')
+    .option('--repo <owner/name>', 'Only pull requests for this repository')
+    .option('--dry-run', 'Show what would happen without changing anything')
+    .option('--json', 'Output results in JSON format')
+    .action(async (options: RollbackOptions) => {
+      try {
+        const report = await rollbackCommand(options);
+        if (options.json) {
+          console.log(JSON.stringify(report, null, 2));
+        }
+      } catch (error) {
+        console.log(chalk.red('❌ Rollback failed:'));
+        console.log(chalk.red(`  ${error instanceof Error ? error.message : String(error)}`));
+        process.exit(1);
+      }
+    });
 }
 
 export function setupServerCommand(program: Command): void {
