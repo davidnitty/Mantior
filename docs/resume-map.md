@@ -15,8 +15,8 @@ idle, and what to do next.
 | :--- | :--- |
 | Type-check | clean — `tsc --noEmit`, exit 0 |
 | Lint | clean — `eslint --max-warnings=0`, exit 0 |
-| Tests | 293 passing / 295 (49 suites passed, 2 skipped) |
-| Coverage | 79.74% statements · 63.05% branches · 81.72% functions |
+| Tests | 302 passing / 304 (50 suites passed, 2 skipped) |
+| Coverage | 80.40% statements · 63.95% branches · 82.38% functions |
 | Workflow coverage | `src/orchestrator.ts` 66.9% (was 11.9%) |
 
 **Mantior v1 shipped. The wiring pass is now done**: the `WorkflowEngine`,
@@ -131,21 +131,39 @@ These remain unwired. They are real, tested code, but nothing calls them.
 
 | Module | Why it is still idle |
 | :--- | :--- |
-| `src/safety/dry-run.ts` | `--dry-run` still just skips PR creation instead of simulating a full change set |
-| `src/safety/idempotency.ts` | replay protection around the per-consumer loop |
-| `src/safety/permissions.ts` | dev / staging / production permission scopes |
-| `src/safety/rollback.ts` | compensating-action plans |
+| `src/safety/rollback.ts` | compensating-action plans; `mantior rollback` will use them |
 | `src/safety/timeouts.ts` | per-operation timeouts (the workflow engine has its own) |
 | `src/safety/rate-limit.ts` | per-scope rate limiting (the LLM path has its own) |
+| `src/safety/audit.ts` | safety-specific audit entries |
 | `src/safety/cost-control.ts` | **duplicate** of `src/cost-control.ts` — see below |
-| `src/connectors/*` | retry + audit HTTP connectors; the diff engine uses raw axios |
 | `src/knowledge/runbooks.ts` | incident procedures; automated steps are placeholders |
 | `src/validation/report.ts` | report rendering; nothing consumes it yet |
 | `src/monitoring/metrics.ts` | 8 metrics on the shared registry; only `activeWorkflows` and `workflowDuration` have producers |
 
 ---
 
-## 6. The duplication that is still there
+## 6. The safety layer is wired
+
+The connectors and the first four safety modules are no longer idle — they run inside
+the pipeline:
+
+| Module | Where it runs now |
+| :--- | :--- |
+| `src/connectors/rest.ts` | every outbound spec fetch (diff engine, spec registry, GraphQL SDL): transient failures are retried and every attempt lands in the audit trail |
+| `src/safety/permissions.ts` | the decision layer caps a **production** run at "PR with human approval" — the agent identity holds no production grant |
+| `src/safety/idempotency.ts` | the per-consumer loop: the same consumer, branch, target API and change set is fixed once, and a replay reuses the cached fix |
+| `src/safety/dry-run.ts` | `--dry-run` is a real simulation: the fix is produced, the before/after state is captured, the consumer's own pipeline runs against it, and the run reports what would have changed |
+
+Two bugs fell out of the wiring:
+
+- The patched files are written into the clone **before** validation, so the validation
+  sandbox finally runs against the fixed code instead of the original.
+- `--dry-run` validates too. The point of a simulation is to answer "would the
+  consumer's own tests pass with this fix?".
+
+---
+
+## 7. The duplication that is still there
 
 | Concern | Running | Idle duplicate | Verdict |
 | :--- | :--- | :--- | :--- |
@@ -166,7 +184,7 @@ and `/api/metrics` serve the same exposition.
 
 ---
 
-## 7. The biggest remaining opportunity
+## 8. The biggest remaining opportunity
 
 **The LLM fixer now gets schema context.** `buildPrompt()` in
 `src/fixer/llm-fallback.ts` used to send the call site and the change message and
@@ -180,7 +198,7 @@ and the deterministic fixer does not consume the same context.
 
 ---
 
-## 8. Reading order
+## 9. Reading order
 
 1. `src/orchestrator.ts` — the workflow you now have (read this first)
 2. `src/policy/gate.ts` — the decision layer

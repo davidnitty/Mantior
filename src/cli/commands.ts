@@ -289,10 +289,20 @@ export function setupFixCommand(program: Command): void {
         output(options, chalk.gray(`📦 Consumers: ${config.consumers.length}`));
 
         if (dryRun) {
-          output(options, chalk.yellow('\n🧪 DRY RUN MODE – No PRs will be opened.\n'));
+          output(
+            options,
+            chalk.yellow(
+              '\n🧪 DRY RUN MODE – fixes are simulated and validated; no PRs will be opened.\n',
+            ),
+          );
         }
         if (noPr) {
-          output(options, chalk.yellow('\n🚫 PRs disabled --no-pr – fixes applied locally.\n'));
+          output(
+            options,
+            chalk.yellow(
+              '\n🚫 PRs disabled --no-pr – fixes are applied and validated in the clone; no PRs will be opened.\n',
+            ),
+          );
         }
 
         const orchestrator = new Orchestrator(process.env.SLACK_WEBHOOK);
@@ -312,6 +322,23 @@ export function setupFixCommand(program: Command): void {
           console.log(
             chalk.yellow(`  Changes held back for a human: ${result.changesRequiringReview}`),
           );
+        }
+        if (result.dryRun) {
+          console.log(chalk.yellow('\n🧪 Dry-run simulation:'));
+          console.log(chalk.gray(`  Consumers simulated: ${result.dryRun.consumers}`));
+          console.log(
+            chalk.gray(`  Files that would change: ${result.dryRun.changedFiles.length}`),
+          );
+          for (const file of result.dryRun.changedFiles.slice(0, 10)) {
+            console.log(chalk.gray(`    - ${file}`));
+          }
+          if (result.dryRun.changedFiles.length > 10) {
+            console.log(chalk.gray(`    ... and ${result.dryRun.changedFiles.length - 10} more`));
+          }
+          console.log(chalk.gray(`  Highest risk: ${result.dryRun.risk}`));
+          for (const warning of result.dryRun.warnings) {
+            console.log(chalk.yellow(`  ${warning}`));
+          }
         }
         if (result.workflowId) {
           console.log(chalk.gray(`  Workflow: ${result.workflowId}`));

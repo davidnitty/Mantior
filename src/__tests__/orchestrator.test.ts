@@ -10,6 +10,7 @@ import { AutonomyLevel, AutonomyManager } from '../autonomy/levels';
 import { workflowEngine } from '../orchestration/workflow';
 import { Orchestrator } from '../orchestrator';
 import { ApprovalManager } from '../safety/approvals';
+import { IdempotencyManager } from '../safety/idempotency';
 import { MantiorDatabase } from '../state/database';
 
 const CONSUMER_SOURCE = [
@@ -187,6 +188,37 @@ describe('Orchestrator wired pipeline', () => {
 
     expect(result.changesRequiringReview).toBe(result.changesDetected);
     expect(result.manualInterventions).toBeGreaterThanOrEqual(result.changesDetected);
+  });
+
+  it('reports what a dry run would have changed', async () => {
+    const { orchestrator } = buildOrchestrator(AutonomyLevel.EXECUTE_WITH_APPROVAL);
+
+    const result = await orchestrator.run(configPath, { dryRun: true });
+
+    expect(result.dryRun).toBeDefined();
+    expect(result.dryRun?.consumers).toBe(1);
+    expect(Array.isArray(result.dryRun?.changedFiles)).toBe(true);
+    expect(result.dryRun?.risk).toBeDefined();
+    expect(result.dryRun?.warnings.join(' ')).toContain('dry-run');
+  });
+
+  it('replays a fix instead of paying for it twice', async () => {
+    const db = MantiorDatabase.getInstance(dbPath);
+    const audit = new AuditLogger(db);
+    const orchestrator = new Orchestrator(undefined, {
+      db,
+      autonomy: new AutonomyManager(AutonomyLevel.EXECUTE_WITH_APPROVAL, db),
+      approvals: new ApprovalManager(audit),
+      idempotency: new IdempotencyManager(audit),
+    });
+
+    await orchestrator.run(configPath);
+    await orchestrator.run(configPath);
+
+    // The second run recognises the identical change set and reuses the
+    // cached fix instead of fixing (and paying for) it again.
+    const hits = audit.search({ action: 'idempotency_hit' });
+    expect(hits).toHaveLength(1);
   });
 
   it('records a failed scan when the config is missing', async () => {

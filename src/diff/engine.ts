@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import axios from 'axios';
 import { load as loadYaml } from 'js-yaml';
 import { difference, intersection, union } from 'lodash';
 
+import { fetchSpecDocument } from '../connectors/http';
 import { logger } from '../logger';
 
 // ──────────────────────────────────────────────
@@ -309,10 +309,7 @@ export class DiffEngine {
     }
     let document: string;
     if (/^https?:\/\//.test(input)) {
-      const response = await axios.get<string | Record<string, unknown>>(input, {
-        timeout: 30_000,
-      });
-      const data: unknown = response.data;
+      const data = await fetchSpecDocument(input);
       document = typeof data === 'string' ? data : JSON.stringify(data);
     } else {
       document = readFileSync(resolve(process.cwd(), input), 'utf8');

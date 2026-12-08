@@ -2,6 +2,12 @@ import { AuditLogger } from '../audit/logger';
 
 export type EnvironmentName = 'development' | 'staging' | 'production';
 
+/**
+ * The identity Mantior acts under, whoever triggered the run. Its scope
+ * decides how far the agent may go on its own in each environment.
+ */
+export const AGENT_IDENTITY = 'mantior';
+
 export interface PermissionScope {
   /** What can be accessed */
   resources: string[];
@@ -121,14 +127,7 @@ export class PermissionManager {
    * Grant a permission.
    */
   grant(permission: Omit<Permission, 'id' | 'grantedAt'>): string {
-    const id = `perm_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-    const fullPermission: Permission = {
-      ...permission,
-      id,
-      grantedAt: new Date(),
-    };
-
-    this.permissions.set(id, fullPermission);
+    const id = this.addPermission(permission);
 
     this.audit.logAction({
       action: 'permission_granted',
@@ -140,6 +139,17 @@ export class PermissionManager {
       },
     });
 
+    return id;
+  }
+
+  /**
+   * Register a permission without an audit row. The static default set is
+   * always present, so granting it is not a runtime event worth recording -
+   * every CLI start would otherwise write six identical audit rows.
+   */
+  private addPermission(permission: Omit<Permission, 'id' | 'grantedAt'>): string {
+    const id = `perm_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    this.permissions.set(id, { ...permission, id, grantedAt: new Date() });
     return id;
   }
 
@@ -172,8 +182,24 @@ export class PermissionManager {
   }
 
   private loadDefaultPermissions(): void {
+    // Mantior's own automation identity. It may remediate automatically in
+    // development and staging. Production is deliberately absent: the
+    // decision layer caps a production run at "PR with approval" unless the
+    // initiator holds an explicit production grant.
+    this.addPermission({
+      name: 'Mantior Automation',
+      description: 'Automated remediation in non-production environments',
+      scope: {
+        resources: ['*'],
+        actions: ['read', 'write', 'execute'],
+        dataTypes: ['*'],
+        environments: ['development', 'staging'],
+      },
+      grantedTo: AGENT_IDENTITY,
+    });
+
     // Developer permissions (read-only)
-    this.grant({
+    this.addPermission({
       name: 'Developer Read-Only',
       description: 'Read access to all resources',
       scope: {
@@ -186,7 +212,7 @@ export class PermissionManager {
     });
 
     // Operator permissions (restricted write)
-    this.grant({
+    this.addPermission({
       name: 'Operator Write',
       description: 'Write access to non-critical resources',
       scope: {
@@ -199,7 +225,7 @@ export class PermissionManager {
     });
 
     // Admin permissions (full access)
-    this.grant({
+    this.addPermission({
       name: 'Admin Full Access',
       description: 'Full access to all resources',
       scope: {
@@ -217,7 +243,7 @@ export class PermissionManager {
     });
 
     // System permissions (automated)
-    this.grant({
+    this.addPermission({
       name: 'System Automated',
       description: 'Limited automated actions',
       scope: {
@@ -230,7 +256,7 @@ export class PermissionManager {
     });
 
     // Critical permissions (production database)
-    this.grant({
+    this.addPermission({
       name: 'Database Admin',
       description: 'Database schema changes require approval',
       scope: {

@@ -3,6 +3,7 @@ import type { BreakingChange } from '../diff/engine';
 import type { ConfidenceScore } from '../fixer/confidence';
 import { logger } from '../logger';
 import type { ApprovalContext, ApprovalManager } from '../safety/approvals';
+import { AGENT_IDENTITY, permissionManager, type PermissionManager } from '../safety/permissions';
 
 import type { ChangeSeverity, PolicyAction, PolicyContext, PolicyEngine } from './engine';
 
@@ -65,6 +66,7 @@ export class PolicyGate {
     private readonly policy: PolicyEngine,
     private readonly autonomy: AutonomyManager,
     private readonly approvals: ApprovalManager,
+    private readonly permissions: PermissionManager = permissionManager,
   ) {}
 
   /**
@@ -115,10 +117,23 @@ export class PolicyGate {
     }
 
     const action = permissions.action as GateAction;
+
+    // Environment permission: the run may only act as far as the initiator
+    // is permitted in this environment. The automation identity has no
+    // production grant, so a production run is capped at "PR with human
+    // approval" - the pull request stays the review artifact.
+    const permitted = this.permittedAction(action, context);
+    const effectiveAction = permitted.action;
+    const effectiveLevel = permitted.capped
+      ? Math.min(permissions.level, AutonomyLevel.EXECUTE_WITH_APPROVAL)
+      : permissions.level;
     const applyFix =
-      action === 'simulate' || action === 'pr_with_approval' || action === 'auto_execute';
-    const openPR = action === 'pr_with_approval' || action === 'auto_execute';
-    const requiresReview = permissions.requiresApproval || policyResult.action.requiresReview;
+      effectiveAction === 'simulate' ||
+      effectiveAction === 'pr_with_approval' ||
+      effectiveAction === 'auto_execute';
+    const openPR = effectiveAction === 'pr_with_approval' || effectiveAction === 'auto_execute';
+    const requiresReview =
+      permissions.requiresApproval || policyResult.action.requiresReview || permitted.capped;
 
     const approvalRequestId = requiresReview
       ? this.requestApproval(change, severity, context)
@@ -127,14 +142,50 @@ export class PolicyGate {
     return {
       change,
       confidence,
-      level: permissions.level,
-      action,
+      level: effectiveLevel,
+      action: effectiveAction,
       applyFix,
       openPR,
       requiresReview,
-      reason: permissions.reason ?? policyResult.action.reason,
+      reason: permitted.capped
+        ? (permitted.reason ?? policyResult.action.reason)
+        : (permissions.reason ?? policyResult.action.reason),
       policyAction: policyResult.action,
       approvalRequestId,
+    };
+  }
+
+  /**
+   * The strongest action the initiator is permitted to take in this
+   * environment. A denied write is downgraded to "PR with approval", never
+   * to "do nothing": the pull request is the review artifact, so the change
+   * still reaches a human.
+   */
+  private permittedAction(
+    action: GateAction,
+    context: GateContext,
+  ): { action: GateAction; capped: boolean; reason?: string } {
+    if (action === 'monitor' || action === 'recommend' || action === 'manual_required') {
+      return { action, capped: false };
+    }
+
+    // The environment decides what the *agent* may do on its own. A run
+    // triggered by a human in production is still the agent's authority
+    // that is capped - the pull request stays the review artifact.
+    const check = this.permissions.check(
+      AGENT_IDENTITY,
+      'write',
+      context.consumerRepo,
+      context.environment ?? 'development',
+    );
+    if (check.allowed) {
+      return { action, capped: false };
+    }
+
+    return {
+      action: 'pr_with_approval',
+      capped: true,
+      reason: check.reason ?? 'Not permitted to write in this environment',
     };
   }
 

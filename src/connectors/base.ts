@@ -16,6 +16,8 @@ export interface ConnectorRequest {
   headers?: Record<string, string>;
   body?: unknown;
   timeout?: number;
+  /** 'text' returns the raw body, the default parses JSON when possible. */
+  responseType?: 'text' | 'json';
 }
 
 export interface ConnectorResponse {
