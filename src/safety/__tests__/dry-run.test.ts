@@ -52,6 +52,25 @@ describe('DryRunManager', () => {
     expect(result.actions[0].change).toContain('null');
   });
 
+  it('captures the real state around the action', async () => {
+    let state = { 'src/charge.ts': 'before' };
+
+    const result = await manager().simulate(
+      async () => {
+        state = { 'src/charge.ts': 'after' };
+        return 'done';
+      },
+      'patch the charge',
+      context,
+      () => Promise.resolve(state),
+    );
+
+    expect(result.actions[0].before['src/charge.ts']).toBe('before');
+    expect(result.actions[0].after['src/charge.ts']).toBe('after');
+    expect(result.actions[0].change).toContain('src/charge.ts');
+    expect(result.impacts[0]).toContain('1 components');
+  });
+
   it('previews a single change', async () => {
     const action = await manager().preview(async () => 'done', 'preview op', context);
 

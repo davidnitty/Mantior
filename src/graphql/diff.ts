@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 
-import axios from 'axios';
-
+import { fetchSpecText } from '../connectors/http';
 import { type BreakingChange } from '../diff/engine';
 
 import { type GraphQLSchemaModel, GraphQLSchemaParser } from './schema';
@@ -190,9 +189,7 @@ export class GraphQLDiffEngine {
 
   private loadSDL(input: SDLInput): Promise<string> {
     if (/^https?:\/\//i.test(input)) {
-      return axios
-        .get<string>(input, { transformResponse: [data => data as string] })
-        .then(response => response.data);
+      return fetchSpecText(input);
     }
     if (existsSync(input)) {
       return Promise.resolve(readFileSync(input, 'utf8'));

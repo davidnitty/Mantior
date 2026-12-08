@@ -1,4 +1,6 @@
-import { relative } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 
 import { Octokit } from '@octokit/rest';
 
@@ -24,6 +26,9 @@ import { workflowEngine, type WorkflowStep } from './orchestration/workflow';
 import { PolicyEngine } from './policy/engine';
 import { PolicyGate, type GateDecision } from './policy/gate';
 import { approvalManager, type ApprovalManager } from './safety/approvals';
+import { DryRunManager, type DryRunResult, type StateSnapshot } from './safety/dry-run';
+import { idempotencyManager, type IdempotencyManager } from './safety/idempotency';
+import { permissionManager, type PermissionManager } from './safety/permissions';
 import { ASTWalker, type CallSite } from './scanner/ast-walker';
 import { RepoCloner } from './scanner/repo-cloner';
 import { MantiorDatabase, type AutonomyLog } from './state/database';
@@ -39,6 +44,10 @@ export interface OrchestratorDependencies {
   db?: MantiorDatabase;
   autonomy?: AutonomyManager;
   approvals?: ApprovalManager;
+  /** Least-privilege checks for the decision layer. */
+  permissions?: PermissionManager;
+  /** Replay protection; shared so a replayed run is recognised. */
+  idempotency?: IdempotencyManager;
 }
 
 export interface OrchestratorOptions {
@@ -47,6 +56,17 @@ export interface OrchestratorOptions {
   environment?: string;
   /** Who initiated the run — recorded in the audit trail. */
   initiator?: string;
+}
+
+/** What a dry run would have changed. */
+export interface DryRunSummary {
+  /** Consumers that were simulated. */
+  consumers: number;
+  /** Files the simulation would have changed. */
+  changedFiles: string[];
+  /** Highest risk across the simulated actions. */
+  risk: 'low' | 'medium' | 'high' | 'critical';
+  warnings: string[];
 }
 
 export interface OrchestratorResult {
@@ -61,6 +81,8 @@ export interface OrchestratorResult {
   workflowId?: string;
   /** Breaking changes that policy or autonomy refused to automate. */
   changesRequiringReview?: number;
+  /** Present in dry-run mode: what the run would have changed. */
+  dryRun?: DryRunSummary;
 }
 
 interface ConsumerOutcome {
@@ -73,6 +95,27 @@ interface ConsumerOutcome {
   branch?: string;
   manualInterventions: number;
   error?: string;
+}
+
+/** Identity of the API a run migrates consumers to. */
+function specIdentity(config: MantiorConfig): string {
+  return typeof config.api.spec === 'string' ? config.api.spec : 'inline-spec';
+}
+
+/** Content fingerprint, used to diff a consumer before and after a fix. */
+function hashContent(content: string): string {
+  return createHash('sha256').update(content).digest('hex');
+}
+
+const RISK_ORDER: Record<DryRunSummary['risk'], number> = {
+  low: 0,
+  medium: 1,
+  high: 2,
+  critical: 3,
+};
+
+function riskRank(risk: DryRunSummary['risk']): number {
+  return RISK_ORDER[risk];
 }
 
 /** Per-consumer working state, carried across the workflow steps. */
@@ -90,12 +133,28 @@ interface ConsumerState {
   prUrl?: string;
   prNumber?: number;
   prBranch?: string;
+  /** The fix was replayed from the idempotency cache. */
+  replayed?: boolean;
   error?: string;
+}
+
+/** The outcome of fixing one consumer. */
+interface ConsumerFix {
+  /** Consumer-relative file path -> patched content. */
+  fixedFiles: Record<string, string>;
+  manualInterventions: number;
+  fixtureResults: TestFixResult[];
 }
 
 /** Everything the workflow steps share while a run is in flight. */
 interface RunState {
   config: MantiorConfig;
+  /** Run-scoped id, used as the reference for the dry-run audit trail. */
+  runId: string;
+  /** True when the run simulates instead of delivering. */
+  dryRun: boolean;
+  /** One simulation per consumer. */
+  dryRunResults: DryRunResult[];
   changes: BreakingChange[];
   decisions: GateDecision[];
   /** Changes the fixer may touch (simulate mode and previews). */
@@ -117,6 +176,8 @@ interface StepDependencies {
   userLevel: AutonomyLevel;
   initiator: string;
   environment: string;
+  /** The run simulates instead of delivering. */
+  dryRun: boolean;
 }
 
 /**
@@ -139,12 +200,18 @@ export class Orchestrator {
   private readonly notifier: Notifier;
   private readonly db: MantiorDatabase;
   private readonly approvals: ApprovalManager;
+  private readonly permissions: PermissionManager;
+  private readonly idempotency: IdempotencyManager;
+  private readonly dryRunManager: DryRunManager;
 
   constructor(slackWebhook?: string, deps: OrchestratorDependencies = {}) {
     this.notifier = new Notifier(slackWebhook);
     this.db = deps.db ?? MantiorDatabase.getInstance();
     this.autonomyManager = deps.autonomy ?? new AutonomyManager(undefined, this.db);
     this.approvals = deps.approvals ?? approvalManager;
+    this.permissions = deps.permissions ?? permissionManager;
+    this.idempotency = deps.idempotency ?? idempotencyManager;
+    this.dryRunManager = new DryRunManager(new AuditLogger(this.db));
   }
 
   async run(configPath: string, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {
@@ -213,10 +280,14 @@ export class Orchestrator {
       new PolicyEngine(new AuditLogger(this.db), this.autonomyManager),
       this.autonomyManager,
       this.approvals,
+      this.permissions,
     );
 
     const state: RunState = {
       config,
+      runId: `run_${Date.now().toString(36)}`,
+      dryRun: options.dryRun ?? false,
+      dryRunResults: [],
       changes: [],
       decisions: [],
       fixableChanges: [],
@@ -244,6 +315,7 @@ export class Orchestrator {
       userLevel,
       initiator: options.initiator ?? 'mantior',
       environment: options.environment ?? 'development',
+      dryRun: options.dryRun ?? false,
     };
 
     let workflowId = '';
@@ -312,6 +384,7 @@ export class Orchestrator {
       durationSec,
       workflowId,
       changesRequiringReview: gatedChanges,
+      dryRun: state.dryRun ? this.summarizeDryRun(state) : undefined,
     };
 
     await this.notifier.notify({
@@ -501,7 +574,17 @@ export class Orchestrator {
         continue;
       }
 
-      try {
+      // Replay protection: the same consumer, branch, target API and change
+      // set is only fixed once. A replay reuses the cached fix instead of
+      // paying the LLM again — the outcome is identical by construction.
+      const key = this.idempotency.generateKey('consumer_fix', {
+        repo: consumer.repo,
+        branch: consumer.branch,
+        spec: specIdentity(state.config),
+        changes: state.changes.map(change => `${change.type}:${change.message}`).sort(),
+      });
+
+      const applyFixes = async (): Promise<ConsumerFix> => {
         const outcome = await deps.fixer.applyFixes(
           consumer.callSites,
           state.config,
@@ -509,10 +592,62 @@ export class Orchestrator {
           state.schemaProvider,
         );
 
+        const fixedFiles: Record<string, string> = {};
         for (const [absolutePath, content] of Object.entries(outcome.fixedFiles)) {
-          consumer.fixedFiles[toPosix(relative(consumer.dir, absolutePath))] = content;
+          fixedFiles[toPosix(relative(consumer.dir as string, absolutePath))] = content;
         }
-        consumer.manualInterventions = outcome.manualInterventions.length;
+
+        let fixtureResults: TestFixResult[] = [];
+        if (Object.keys(fixedFiles).length > 0) {
+          // Test fixture remediation: update mocks/assertions for renamed
+          // fields, merging the modified test files into the PR's fixed files.
+          const fixtureRun = applyTestFixtureFixes(consumer.dir as string, changesToFix);
+          for (const [absolutePath, content] of Object.entries(fixtureRun.fixedFiles)) {
+            fixedFiles[toPosix(relative(consumer.dir as string, absolutePath))] = content;
+          }
+          fixtureResults = fixtureRun.results;
+        }
+
+        return {
+          fixedFiles,
+          manualInterventions: outcome.manualInterventions.length,
+          fixtureResults,
+        };
+      };
+
+      try {
+        if (deps.dryRun) {
+          await this.simulateConsumerFix(state, deps, consumer, changesToFix, applyFixes);
+          continue;
+        }
+
+        const { result, isCached } = await this.idempotency.execute(
+          key,
+          'consumer_fix',
+          applyFixes,
+          { repo: consumer.repo, branch: consumer.branch },
+        );
+
+        consumer.fixedFiles = result.fixedFiles;
+        consumer.manualInterventions = result.manualInterventions;
+        consumer.fixtureResults = result.fixtureResults;
+
+        if (isCached) {
+          // The fix was already produced for this exact change set. Re-apply
+          // the cached files so the validation sandbox still sees the fixed
+          // code; the PR deduplicator decides about the pull request.
+          consumer.replayed = true;
+          this.writeFixedFiles(consumer.dir, result.fixedFiles);
+          logger.info(
+            { repo: consumer.repo, files: Object.keys(result.fixedFiles).length },
+            'Replayed the cached fix (idempotency)',
+          );
+          continue;
+        }
+
+        // The fix lives in the clone from here on, so the validation sandbox
+        // runs against the patched code instead of the original.
+        this.writeFixedFiles(consumer.dir, consumer.fixedFiles);
 
         logger.info(
           {
@@ -523,21 +658,11 @@ export class Orchestrator {
           'Fixes applied',
         );
 
-        if (Object.keys(consumer.fixedFiles).length > 0) {
-          // Test fixture remediation: update mocks/assertions for renamed
-          // fields, merging the modified test files into the PR's fixed files.
-          const fixtureRun = applyTestFixtureFixes(consumer.dir, changesToFix);
-          for (const [absolutePath, content] of Object.entries(fixtureRun.fixedFiles)) {
-            consumer.fixedFiles[toPosix(relative(consumer.dir, absolutePath))] = content;
-          }
-          consumer.fixtureResults = fixtureRun.results;
-
-          if (fixtureRun.results.length > 0) {
-            logger.info(
-              { repo: consumer.repo, testFiles: fixtureRun.results.length },
-              'Test fixtures updated to match the new API contract',
-            );
-          }
+        if (consumer.fixtureResults.length > 0) {
+          logger.info(
+            { repo: consumer.repo, testFiles: consumer.fixtureResults.length },
+            'Test fixtures updated to match the new API contract',
+          );
         }
       } catch (error) {
         consumer.error = error instanceof Error ? error.message : String(error);
@@ -548,12 +673,118 @@ export class Orchestrator {
   }
 
   /**
+   * Simulate the fix for one consumer: produce the fix, capture the state
+   * before and after, and report what would have changed. Nothing is
+   * delivered — the clone is discarded when the run ends.
+   */
+  private async simulateConsumerFix(
+    state: RunState,
+    deps: StepDependencies,
+    consumer: ConsumerState,
+    changesToFix: BreakingChange[],
+    applyFixes: () => Promise<ConsumerFix>,
+  ): Promise<void> {
+    let proposed: Record<string, string> = {};
+    let failure: string | undefined;
+
+    // The snapshot is the state of every file the fixer may touch: the
+    // content on disk before, and the content the fixer proposes after.
+    const capture = (): Promise<StateSnapshot> => {
+      const snapshot: Record<string, unknown> = {};
+      for (const site of consumer.callSites) {
+        const rel = toPosix(relative(consumer.dir as string, site.file));
+        if (snapshot[rel] === undefined) {
+          snapshot[rel] = hashContent(readFileSync(site.file, 'utf8'));
+        }
+      }
+      for (const [rel, content] of Object.entries(proposed)) {
+        snapshot[rel] = hashContent(content);
+      }
+      return Promise.resolve(snapshot);
+    };
+
+    const simulation = await this.dryRunManager.simulate(
+      async () => {
+        try {
+          const result = await applyFixes();
+          proposed = result.fixedFiles;
+          consumer.fixedFiles = result.fixedFiles;
+          consumer.manualInterventions = result.manualInterventions;
+          consumer.fixtureResults = result.fixtureResults;
+          this.writeFixedFiles(consumer.dir as string, result.fixedFiles);
+          return result;
+        } catch (error) {
+          failure = error instanceof Error ? error.message : String(error);
+          throw error;
+        }
+      },
+      `Simulate ${changesToFix.length} fix(es) on ${consumer.repo}`,
+      { workflowId: state.runId, initiator: deps.initiator },
+      capture,
+    );
+
+    state.dryRunResults.push(simulation);
+
+    if (failure !== undefined) {
+      consumer.error = failure;
+      errorsTotal.inc({ module: 'consumer' });
+    }
+
+    logger.info(
+      { repo: consumer.repo, impacts: simulation.impacts, risk: simulation.actions[0]?.risk },
+      'Dry-run simulation complete',
+    );
+  }
+
+  /** Write the patched files into the consumer clone. */
+  private writeFixedFiles(dir: string, fixedFiles: Record<string, string>): void {
+    for (const [relativePath, content] of Object.entries(fixedFiles)) {
+      const absolutePath = join(dir, relativePath);
+      const parent = dirname(absolutePath);
+      if (!existsSync(parent)) {
+        mkdirSync(parent, { recursive: true });
+      }
+      writeFileSync(absolutePath, content, 'utf8');
+    }
+  }
+
+  /** What the dry run would have changed, for the run summary. */
+  private summarizeDryRun(state: RunState): DryRunSummary {
+    const changedFiles = new Set<string>();
+    const warnings: string[] = [];
+    let risk: DryRunSummary['risk'] = 'low';
+
+    for (const simulation of state.dryRunResults) {
+      for (const action of simulation.actions) {
+        for (const key of Object.keys(action.before)) {
+          if (action.before[key] !== action.after[key]) {
+            changedFiles.add(key);
+          }
+        }
+        if (riskRank(action.risk) > riskRank(risk)) {
+          risk = action.risk;
+        }
+      }
+      warnings.push(...simulation.warnings);
+    }
+
+    return {
+      consumers: state.dryRunResults.length,
+      changedFiles: [...changedFiles].sort(),
+      risk,
+      warnings: [...new Set(warnings)],
+    };
+  }
+
+  /**
    * Run the consumer's validation pipeline inside the Warden sandbox. A
    * failure never blocks the PR — it only flips the verdict to MANUAL REVIEW
    * REQUIRED in the body.
    */
   private async validateStep(state: RunState, deps: StepDependencies): Promise<void> {
-    if (!deps.canOpenPrs) {
+    // A dry run validates too: that is the point of the simulation - it
+    // answers "would the consumer's own pipeline pass with this fix?".
+    if (!deps.canOpenPrs && !deps.dryRun) {
       return;
     }
 

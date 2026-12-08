@@ -2,7 +2,8 @@ import { AuditLogger } from '../audit/logger';
 import { logger } from '../logger';
 
 export interface StateSnapshot {
-  timestamp: string;
+  /** Optional: a snapshot of concrete files carries no timestamp. */
+  timestamp?: string;
   [key: string]: unknown;
 }
 
@@ -51,6 +52,7 @@ export class DryRunManager {
     action: () => Promise<T>,
     description: string,
     context: { workflowId: string; initiator: string },
+    capture?: () => Promise<StateSnapshot>,
   ): Promise<DryRunResult> {
     const actions: DryRunAction[] = [];
     const impacts: string[] = [];
@@ -59,9 +61,10 @@ export class DryRunManager {
     logger.info({ workflowId: context.workflowId, description }, 'Dry-run simulation starting');
 
     try {
-      const before = await this.captureState();
+      const snapshot = capture ?? (() => this.captureState());
+      const before = await snapshot();
       const result = await this.safeExecute(action);
-      const after = await this.captureState();
+      const after = await snapshot();
       const diff = this.analyzeDiff(before, after, result);
 
       actions.push({

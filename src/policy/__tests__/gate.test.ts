@@ -105,6 +105,34 @@ describe('PolicyGate', () => {
     expect(decision.openPR).toBe(true);
   });
 
+  it('caps an automatic execution in production', () => {
+    const { gate } = buildGate(AutonomyLevel.EXECUTE_AUTOMATIC);
+    const decision = gate.evaluate(
+      change(),
+      confidence(95),
+      context({ autonomyLevel: AutonomyLevel.EXECUTE_AUTOMATIC, environment: 'production' }),
+    );
+
+    // Production has no automation grant, so the strongest action left is
+    // a pull request with a human behind it.
+    expect(decision.action).toBe('pr_with_approval');
+    expect(decision.openPR).toBe(true);
+    expect(decision.requiresReview).toBe(true);
+    expect(decision.level).toBe(AutonomyLevel.EXECUTE_WITH_APPROVAL);
+  });
+
+  it('leaves an automatic execution alone outside production', () => {
+    const { gate } = buildGate(AutonomyLevel.EXECUTE_AUTOMATIC);
+    const decision = gate.evaluate(
+      change(),
+      confidence(95),
+      context({ autonomyLevel: AutonomyLevel.EXECUTE_AUTOMATIC }),
+    );
+
+    expect(decision.action).toBe('auto_execute');
+    expect(decision.level).toBe(AutonomyLevel.EXECUTE_AUTOMATIC);
+  });
+
   it('holds a low-confidence change back from the PR at level 4', () => {
     const { gate } = buildGate(AutonomyLevel.EXECUTE_WITH_APPROVAL);
     const decision = gate.evaluate(change(), confidence(60), context());

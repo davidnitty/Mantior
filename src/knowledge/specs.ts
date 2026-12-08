@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 
-import axios from 'axios';
 import { load as loadYaml } from 'js-yaml';
 
 import { AuditLogger } from '../audit/logger';
+import { fetchSpecText } from '../connectors/http';
 
 export interface APISpec {
   id: string;
@@ -50,8 +50,8 @@ export class SpecRepository {
       return this.storeSpec(source, '');
     }
     if (/^https?:\/\//i.test(source)) {
-      const response = await axios.get<string>(source, { responseType: 'text' });
-      return this.storeSpec(loadYaml(response.data) as Record<string, unknown>, source);
+      const document = await fetchSpecText(source);
+      return this.storeSpec(loadYaml(document) as Record<string, unknown>, source);
     }
     return this.loadSpec(source);
   }

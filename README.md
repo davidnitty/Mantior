@@ -134,7 +134,8 @@ npm run build        # tsc → dist/
 
 **v1 — shipped.** GitHub · TS + Python consumers · 8 CLI commands · REST **and** GraphQL · verified webhooks · SQLite state · validation sandbox · test-fixture remediation · autonomy dial · LLM cost caps · Docker.
 
-**v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate and the unwired safety layer. See [docs/resume-map.md](docs/resume-map.md).
+**v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits,
+and the rollback plans behind `mantior rollback`. See [docs/resume-map.md](docs/resume-map.md).
 
 **v2 — reach.** GitLab · GitHub Enterprise · Bitbucket · Azure DevOps (all four behind a `PlatformClient` seam introduced with the first real implementation) · real OpenTelemetry SDK · config schema + watcher · `mantior rollback` CLI.
 

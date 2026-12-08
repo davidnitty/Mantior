@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 
-import axios from 'axios';
-
+import * as connectors from '../../connectors/http';
 import { DiffEngine } from '../engine';
 
 describe('DiffEngine', () => {
@@ -234,15 +233,15 @@ describe('DiffEngine', () => {
 
     it('loads spec from a remote URL', async () => {
       const remoteSpec = { openapi: '3.0.0', info: { title: 'Remote API' }, paths: {} };
-      const getSpy = jest.spyOn(axios, 'get');
-      getSpy.mockResolvedValueOnce({ data: remoteSpec } as never);
+      const fetchSpy = jest.spyOn(connectors, 'fetchSpecDocument');
+      fetchSpy.mockResolvedValueOnce(remoteSpec);
 
       try {
         const spec = await engine['loadSpec']('https://example.com/spec.json');
         expect(spec).toHaveProperty('openapi');
-        expect(getSpy).toHaveBeenCalledWith('https://example.com/spec.json', expect.anything());
+        expect(fetchSpy).toHaveBeenCalledWith('https://example.com/spec.json');
       } finally {
-        getSpy.mockRestore();
+        fetchSpy.mockRestore();
       }
     });
   });
