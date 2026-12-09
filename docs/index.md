@@ -92,7 +92,13 @@ mantior status
 | `consumers[].repo` | ✅ | Git URL of the consumer repo |
 | `consumers[].branch` | ✅ | Branch to target for PRs |
 | `consumers[].language` | ✅ | `typescript`, `python`, `go`, `java`, `ruby` |
+| `consumers[].platform` | ❌ | `github`, `gitlab` or `bitbucket` - only needed when the repository URL cannot be recognised |
 | `security.github_token` | ⚠️ | GitHub PAT (or `GITHUB_TOKEN` env) |
+| `security.gitlab_token` | ⚠️ | GitLab token (or `GITLAB_TOKEN` env) |
+| `security.bitbucket_token` | ❌ | Bitbucket token (or `BITBUCKET_TOKEN` env) |
+| `security.platform_tokens` | ❌ | Tokens per platform, e.g. `{ github: "...", gitlab: "..." }` |
+| `security.github_base_url` | ❌ | GitHub Enterprise install, e.g. `https://github.acme.com` |
+| `security.gitlab_base_url` | ❌ | Self-hosted GitLab, e.g. `https://gitlab.acme.com` |
 | `rules.auto_pr` | ❌ | Auto-open PRs (default `true`) |
 | `rules.default_reviewer` | ❌ | GitHub user to request as reviewer |
 | `rules.pr_labels` | ❌ | Labels to add to PRs |
@@ -107,6 +113,8 @@ mantior status
 | Variable | Required | Description |
 | :--- | :--- | :--- |
 | `GITHUB_TOKEN` | ✅ | GitHub Personal Access Token |
+| `GITLAB_TOKEN` | ❌ | GitLab token, for GitLab consumers |
+| `BITBUCKET_TOKEN` | ❌ | Bitbucket token, for Bitbucket consumers |
 | `GITHUB_WEBHOOK_SECRET` | ⚠️ | Webhook signature secret (production) |
 | `SLACK_WEBHOOK` | ❌ | Slack alert webhook |
 | `LOG_LEVEL` | ❌ | `debug`, `info`, `warn`, `error` (default `info`) |

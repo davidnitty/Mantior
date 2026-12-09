@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import type { Octokit } from '@octokit/rest';
 
-import { decideRollback, parseRepoUrl, PRReverter, type RollbackTarget } from '../pr-reverter';
+import type {
+  OpenPullRequestInput,
+  OpenedPullRequest,
+  PlatformClient,
+  PullRequestInfo,
+  RepoRef,
+} from '../../platforms/platform';
+import { decideRollback, PRReverter, type RollbackTarget } from '../pr-reverter';
 
 // The git side of a rollback is mocked: no repository is ever cloned here.
 const mockGit = {
@@ -18,21 +24,13 @@ jest.mock('simple-git', () => ({
   default: jest.fn(() => mockGit),
 }));
 
-const mockPulls = {
-  get: jest.fn<(args: Record<string, unknown>) => Promise<{ data: Record<string, unknown> }>>(),
-  update: jest.fn<(args: Record<string, unknown>) => Promise<{ data: Record<string, unknown> }>>(),
-  create:
-    jest.fn<
-      (args: Record<string, unknown>) => Promise<{ data: { html_url: string; number: number } }>
-    >(),
+const ref: RepoRef = {
+  platform: 'github',
+  host: 'github.com',
+  owner: 'acme',
+  repo: 'web',
+  fullPath: 'acme/web',
 };
-
-const mockGitApi = {
-  deleteRef: jest.fn<(args: Record<string, unknown>) => Promise<unknown>>(),
-  createRef: jest.fn<(args: Record<string, unknown>) => Promise<unknown>>(),
-};
-
-const octokit = { pulls: mockPulls, git: mockGitApi } as unknown as Octokit;
 
 const target: RollbackTarget = {
   repo: 'https://github.com/acme/web.git',
@@ -42,26 +40,50 @@ const target: RollbackTarget = {
   status: 'open',
 };
 
-function pullData(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+const getPullRequest = jest.fn<(r: RepoRef, n: number) => Promise<PullRequestInfo>>();
+const setPullRequestState =
+  jest.fn<(r: RepoRef, n: number, s: 'open' | 'closed') => Promise<void>>();
+const deleteBranch = jest.fn<(r: RepoRef, b: string) => Promise<void>>();
+const createBranch = jest.fn<(r: RepoRef, b: string, s: string) => Promise<void>>();
+const openPullRequest = jest.fn<(input: OpenPullRequestInput) => Promise<OpenedPullRequest>>();
+const authenticatedRemoteUrl = jest.fn<(r: RepoRef, o: string) => string>();
+
+const client = {
+  platform: 'github',
+  getPullRequest,
+  setPullRequestState,
+  deleteBranch,
+  createBranch,
+  openPullRequest,
+  authenticatedRemoteUrl,
+} as unknown as PlatformClient;
+
+const clientFor = jest.fn<(r: RepoRef) => PlatformClient>(() => client);
+
+function pullInfo(overrides: Partial<PullRequestInfo> = {}): PullRequestInfo {
   return {
+    number: 42,
+    url: 'https://github.com/acme/web/pull/42',
     state: 'open',
     merged: false,
-    merge_commit_sha: 'merge-sha',
-    base: { ref: 'main' },
-    head: { sha: 'head-sha', repo: { owner: { login: 'acme' }, name: 'web' } },
+    mergeSha: 'merge-sha',
+    headSha: 'head-sha',
+    baseRef: 'main',
+    headRef: 'mantior/auto-fix/api-v2',
+    headOwner: 'acme',
+    headRepo: 'web',
     ...overrides,
   };
 }
 
 describe('PRReverter', () => {
   beforeEach(() => {
-    mockPulls.get.mockResolvedValue({ data: pullData() });
-    mockPulls.update.mockResolvedValue({ data: {} });
-    mockPulls.create.mockResolvedValue({
-      data: { html_url: 'https://github.com/acme/web/pull/99', number: 99 },
-    });
-    mockGitApi.deleteRef.mockResolvedValue(undefined);
-    mockGitApi.createRef.mockResolvedValue(undefined);
+    getPullRequest.mockResolvedValue(pullInfo());
+    setPullRequestState.mockResolvedValue(undefined);
+    deleteBranch.mockResolvedValue(undefined);
+    createBranch.mockResolvedValue(undefined);
+    openPullRequest.mockResolvedValue({ number: 99, url: 'https://github.com/acme/web/pull/99' });
+    authenticatedRemoteUrl.mockReturnValue('https://x-access-token:token@github.com/acme/web.git');
     mockGit.clone.mockResolvedValue(undefined);
     mockGit.addConfig.mockResolvedValue(undefined);
     mockGit.checkoutLocalBranch.mockResolvedValue(undefined);
@@ -77,33 +99,22 @@ describe('PRReverter', () => {
     expect(decideRollback('open', true)).toBe('reverted');
   });
 
-  it('parses GitHub repository URLs', () => {
-    expect(parseRepoUrl('https://github.com/acme/web.git')).toEqual({ owner: 'acme', repo: 'web' });
-    expect(parseRepoUrl('git@github.com:acme/web.git')).toEqual({ owner: 'acme', repo: 'web' });
-    expect(parseRepoUrl('https://github.com/acme/web/pull/42')).toEqual({
-      owner: 'acme',
-      repo: 'web',
-    });
-    expect(parseRepoUrl('not-a-repo')).toBeUndefined();
-  });
-
   it('inspects an open pull request', async () => {
-    const reverter = new PRReverter(octokit, 'token');
+    const reverter = new PRReverter(clientFor);
     const state = await reverter.inspect(target);
 
     expect(state.action).toBe('closed');
-    expect(state.state).toBe('open');
     expect(state.baseRef).toBe('main');
     expect(state.mergeSha).toBe('merge-sha');
     expect(state.headSha).toBe('head-sha');
     expect(state.headOwner).toBe('acme');
-    expect(state.headRepo).toBe('web');
+    expect(state.ref?.platform).toBe('github');
     expect(state.detail).toContain('closing it');
   });
 
   it('inspects a merged pull request', async () => {
-    mockPulls.get.mockResolvedValue({ data: pullData({ state: 'closed', merged: true }) });
-    const reverter = new PRReverter(octokit, 'token');
+    getPullRequest.mockResolvedValue(pullInfo({ state: 'merged', merged: true }));
+    const reverter = new PRReverter(clientFor);
     const state = await reverter.inspect(target);
 
     expect(state.action).toBe('reverted');
@@ -111,127 +122,86 @@ describe('PRReverter', () => {
   });
 
   it('inspects a pull request that was closed without merging', async () => {
-    mockPulls.get.mockResolvedValue({ data: pullData({ state: 'closed', merged: false }) });
-    const reverter = new PRReverter(octokit, 'token');
+    getPullRequest.mockResolvedValue(pullInfo({ state: 'closed', merged: false }));
+    const reverter = new PRReverter(clientFor);
     const state = await reverter.inspect(target);
 
     expect(state.action).toBe('skipped');
     expect(state.detail).toContain('nothing to undo');
   });
 
-  it('skips repositories that are not on GitHub', async () => {
-    const reverter = new PRReverter(octokit, 'token');
-    const state = await reverter.inspect({ ...target, repo: 'https://gitlab.com/acme/web.git' });
+  it('skips repositories that are not on a known platform', async () => {
+    const reverter = new PRReverter(clientFor);
+    const state = await reverter.inspect({ ...target, repo: 'https://example.com/acme/web.git' });
 
     expect(state.action).toBe('skipped');
-    expect(mockPulls.get).not.toHaveBeenCalled();
+    expect(getPullRequest).not.toHaveBeenCalled();
   });
 
   it('closes the pull request and deletes its branch', async () => {
-    const reverter = new PRReverter(octokit, 'token');
-    const outcome = await reverter.close(target, 'acme', 'web');
+    const reverter = new PRReverter(clientFor);
+    const outcome = await reverter.close(target, ref);
 
-    expect(mockPulls.update).toHaveBeenCalledWith({
-      owner: 'acme',
-      repo: 'web',
-      pull_number: 42,
-      state: 'closed',
-    });
-    expect(mockGitApi.deleteRef).toHaveBeenCalledWith({
-      owner: 'acme',
-      repo: 'web',
-      ref: 'heads/mantior/auto-fix/api-v2',
-    });
+    expect(setPullRequestState).toHaveBeenCalledWith(ref, 42, 'closed');
+    expect(deleteBranch).toHaveBeenCalledWith(ref, 'mantior/auto-fix/api-v2');
     expect(outcome.action).toBe('closed');
     expect(outcome.detail).toBe('Pull request closed and branch deleted');
   });
 
   it('keeps the pull request closed when the branch is already gone', async () => {
-    mockGitApi.deleteRef.mockRejectedValue(new Error('Reference does not exist'));
-    const reverter = new PRReverter(octokit, 'token');
-    const outcome = await reverter.close(target, 'acme', 'web');
+    deleteBranch.mockRejectedValue(new Error('Reference does not exist'));
+    const reverter = new PRReverter(clientFor);
+    const outcome = await reverter.close(target, ref);
 
     expect(outcome.action).toBe('closed');
     expect(outcome.detail).toBe('Pull request closed (branch could not be deleted)');
   });
 
   it('reopens a pull request', async () => {
-    const reverter = new PRReverter(octokit, 'token');
-    await reverter.reopen(target, 'acme', 'web');
+    const reverter = new PRReverter(clientFor);
+    await reverter.reopen(target, ref);
 
-    expect(mockPulls.update).toHaveBeenCalledWith({
-      owner: 'acme',
-      repo: 'web',
-      pull_number: 42,
-      state: 'open',
-    });
+    expect(setPullRequestState).toHaveBeenCalledWith(ref, 42, 'open');
   });
 
   it('restores a deleted branch at the head commit', async () => {
-    const reverter = new PRReverter(octokit, 'token');
-    await reverter.restoreBranch('acme', 'web', 'mantior/auto-fix/api-v2', 'head-sha');
+    const reverter = new PRReverter(clientFor);
+    await reverter.restoreBranch(ref, 'mantior/auto-fix/api-v2', 'head-sha');
 
-    expect(mockGitApi.createRef).toHaveBeenCalledWith({
-      owner: 'acme',
-      repo: 'web',
-      ref: 'refs/heads/mantior/auto-fix/api-v2',
-      sha: 'head-sha',
-    });
+    expect(createBranch).toHaveBeenCalledWith(ref, 'mantior/auto-fix/api-v2', 'head-sha');
   });
 
   it('closes a compensating pull request and its branch', async () => {
-    const reverter = new PRReverter(octokit, 'token');
-    await reverter.closeCompensating('acme', 'web', 99, 'mantior/revert/pr-42');
+    const reverter = new PRReverter(clientFor);
+    await reverter.closeCompensating(ref, 99, 'mantior/revert/pr-42');
 
-    expect(mockPulls.update).toHaveBeenCalledWith({
-      owner: 'acme',
-      repo: 'web',
-      pull_number: 99,
-      state: 'closed',
-    });
-    expect(mockGitApi.deleteRef).toHaveBeenCalledWith({
-      owner: 'acme',
-      repo: 'web',
-      ref: 'heads/mantior/revert/pr-42',
-    });
+    expect(setPullRequestState).toHaveBeenCalledWith(ref, 99, 'closed');
+    expect(deleteBranch).toHaveBeenCalledWith(ref, 'mantior/revert/pr-42');
   });
 
   it('tolerates a compensating branch that is already gone', async () => {
-    mockGitApi.deleteRef.mockRejectedValue(new Error('Reference does not exist'));
-    const reverter = new PRReverter(octokit, 'token');
+    deleteBranch.mockRejectedValue(new Error('Reference does not exist'));
+    const reverter = new PRReverter(clientFor);
 
     await expect(
-      reverter.closeCompensating('acme', 'web', 99, 'mantior/revert/pr-42'),
+      reverter.closeCompensating(ref, 99, 'mantior/revert/pr-42'),
     ).resolves.toBeUndefined();
   });
 
   it('opens a compensating pull request for a merged migration', async () => {
-    const reverter = new PRReverter(octokit, 'token');
-    const outcome = await reverter.revert(
-      target,
-      'acme',
-      'web',
-      'merge-sha',
-      'main',
-      'acme',
-      'web',
-    );
+    const reverter = new PRReverter(clientFor);
+    const outcome = await reverter.revert(target, ref, 'merge-sha', 'main');
 
     expect(mockGit.revert).toHaveBeenCalledWith('merge-sha', { '-m': '1', '--no-edit': null });
     expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('mantior/revert/pr-42');
-    expect(mockGit.addRemote).toHaveBeenCalledWith(
-      'rollback',
-      'https://x-access-token:token@github.com/acme/web.git',
-    );
     expect(mockGit.push).toHaveBeenCalledWith('rollback', 'mantior/revert/pr-42', [
       '--set-upstream',
     ]);
-    expect(mockPulls.create).toHaveBeenCalledWith(
+    expect(openPullRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        owner: 'acme',
-        repo: 'web',
-        head: 'acme:mantior/revert/pr-42',
-        base: 'main',
+        headBranch: 'mantior/revert/pr-42',
+        baseBranch: 'main',
+        headOwner: 'acme',
       }),
     );
     expect(outcome.action).toBe('reverted');

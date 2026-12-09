@@ -58,6 +58,39 @@ docker run --rm \
 | `mantior rollback` | Undo the PRs Mantior opened (`--dry-run`, `--scan`, `--pr`, `--repo`) |
 | `mantior server` | Daemon: `/health`, `/metrics`, `/webhook` |
 
+## Platforms
+
+Mantior talks to the platform a consumer lives on through one seam, so the same
+pipeline works everywhere:
+
+| Platform | Status | What you need |
+| :--- | :--- | :--- |
+| GitHub | ✅ github.com | `security.github_token` (or `GITHUB_TOKEN`) |
+| GitHub Enterprise | ✅ | the same token + `security.github_base_url` |
+| GitLab | ✅ gitlab.com and self-hosted | `security.gitlab_token` (or `GITLAB_TOKEN`), `security.gitlab_base_url` when self-hosted |
+| Bitbucket | 🚧 planned | the token is read, but no client has landed yet |
+
+```yaml
+security:
+  github_token: ${GITHUB_TOKEN}
+  gitlab_token: ${GITLAB_TOKEN}
+  # A GitHub Enterprise install:
+  github_base_url: https://github.acme.com
+  # A self-hosted GitLab:
+  gitlab_base_url: https://gitlab.acme.com
+
+consumers:
+  - repo: https://gitlab.com/group/project.git
+    branch: main
+    language: typescript
+    platform: gitlab   # only needed when the URL cannot be recognised
+```
+
+The platform is derived from the repository URL; `consumers[].platform` is only
+needed for a host Mantior does not know. A GitLab consumer gets a merge request,
+a GitHub one a pull request - everything else (the fix, the validation sandbox,
+the PR body, the rollback) is identical.
+
 ## How the fixes work
 
 1. **Diff engine** — OpenAPI v1→v2 comparison (endpoints, schemas, properties, types, enums, required fields) with rename heuristics + confidence scores, and a GraphQL SDL differ (type/field removal, renames, type changes) when `api.protocol` is `graphql`.
@@ -160,7 +193,7 @@ npm run build        # tsc → dist/
 **v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
 See [docs/resume-map.md](docs/resume-map.md).
 
-**v2 — reach.** GitLab · GitHub Enterprise · Bitbucket · Azure DevOps (all four behind a `PlatformClient` seam introduced with the first real implementation) · real OpenTelemetry SDK · config schema + watcher.
+**v2 — reach.** Bitbucket · Azure DevOps (both behind the `PlatformClient` seam that GitHub, GitHub Enterprise and GitLab already use) · real OpenTelemetry SDK · config schema + watcher.
 
 **Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
 
