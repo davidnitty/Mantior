@@ -2,7 +2,7 @@
 
 **Self-Maintaining REST & GraphQL APIs.** Ship breaking changes without breaking customers. Mantior automatically migrates downstream code.
 
-[![CI](https://github.com/mantior/mantior/actions/workflows/ci.yml/badge.svg)](https://github.com/mantior/mantior/actions/workflows/ci.yml)
+[![CI](https://github.com/davidnitty/Mantior/actions/workflows/ci.yml/badge.svg)](https://github.com/davidnitty/Mantior/actions/workflows/ci.yml)
 
 ## What It Does
 
@@ -195,6 +195,10 @@ npm run build        # tsc → dist/
 ## Roadmap
 
 **v1 — shipped.** GitHub · TS + Python consumers · 9 CLI commands · REST **and** GraphQL · verified webhooks · SQLite state · validation sandbox · test-fixture remediation · autonomy dial · LLM cost caps · Docker.
+
+**v1.2 — shipped.** `mantior rollback` undoes the migration PRs Mantior opened, from the
+CLI · the safety layer wired into the pipeline (permissions, idempotency, dry-run) ·
+GitHub Enterprise, GitLab and Bitbucket Cloud behind one `PlatformClient` seam.
 
 **v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
 See [docs/resume-map.md](docs/resume-map.md).

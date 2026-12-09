@@ -4,6 +4,53 @@ All notable changes to Mantior are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-09
+
+### Added
+
+- **`mantior rollback`** - undoes the migration pull requests Mantior opened, from the CLI
+  and without a config file. An open PR is closed and its branch deleted, a merged one
+  gets a compensating PR that reverts the merge, a PR closed without merging is
+  skipped. Every target is inspected before anything is touched, and a failed step
+  unwinds the steps that already succeeded.
+- **One platform seam** - `src/platforms/` puts every consumer repository behind a single
+  `PlatformClient` contract, so the fix, the validation, the PR body and the rollback
+  are identical on every platform. The platform is derived from the repository URL;
+  `consumers[].platform` is only needed for a host Mantior cannot recognise.
+- **GitHub Enterprise** - the same client against a self-hosted install
+  (`security.github_base_url`).
+- **GitLab** - merge requests instead of pull requests, project forks included, REST v4,
+  self-hosted installs supported (`security.gitlab_base_url`).
+- **Bitbucket Cloud** - pull requests via REST 2.0, Basic auth with an app password, CI
+  waits on commit build statuses.
+- **The target API's schema in the LLM prompt** - the fixer receives the schema of the
+  endpoint the breaking change lands on (`src/knowledge/schema-context.ts`).
+- **A single Prometheus registry** - `/metrics` and `/api/metrics` serve the same metrics,
+  so a dashboard and an alert rule cannot drift apart.
+
+### Changed
+
+- **The safety layer is wired into the pipeline** instead of sitting next to it: agent
+  permissions (capped in production), idempotency (a fix is never paid for twice) and a
+  real `--dry-run` simulation that reports what would change without touching a file.
+  The fix is written to the clone before the validation sandbox runs, so the verdict in
+  the PR body is about the patched code.
+- The PR deduplicator, the PR opener and the rollback run through the platform seam, so
+  they work on GitLab and Bitbucket too.
+- The `prs` table records the platform of every pull request, so a rollback can find the
+  right client later.
+
+### Removed
+
+- The duplicate `src/tools/` modules, the old platform interface, the core barrel and the
+  orphaned PR monitor - dead code that had two ways to do the same thing.
+
+### Fixed
+
+- **The LLM fix cache was keyed on file and line only**, so a fix produced for one
+  schema change was reused for another on the same line. It now also keys on the change
+  and on the target schema version.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
