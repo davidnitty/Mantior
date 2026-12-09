@@ -211,6 +211,7 @@ token. There is now a seam:
 | `src/platforms/registry.ts` | the token of a platform (config first, environment second) and the client |
 | `src/platforms/github-client.ts` | GitHub and GitHub Enterprise - one implementation, the API base URL is the only difference |
 | `src/platforms/gitlab-client.ts` | GitLab REST v4 merge requests, project forks included |
+| `src/platforms/bitbucket-client.ts` | Bitbucket Cloud pull requests - username + app password |
 | `src/platforms/http.ts` | the shared HTTP client: retries 429/5xx/network, never a 4xx |
 
 The git work (branch, files, commit, push) stayed where it was - it is the same
@@ -226,8 +227,15 @@ Three consequences worth knowing:
 - `pr-monitor.ts` was deleted: the CI wait belongs to the platform client, and
   nothing called it.
 
-Bitbucket is detected but has no client yet - the registry refuses it with a
-clear error rather than pretending.
+Bitbucket Cloud came last, because its authentication is the odd one out: an app
+password only works together with a username, so the config grew a
+`bitbucket_username`. Two of its limits are reported honestly instead of being
+hidden: Bitbucket pull requests have no labels, and a declined pull request
+cannot be reopened through the API - so a rollback that has to undo a closed
+Bitbucket pull request says so.
+
+Bitbucket Server / Data Center is not covered: it is a different API surface with
+different authentication.
 
 ---
 

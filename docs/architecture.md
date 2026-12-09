@@ -105,6 +105,7 @@ The seam every code-hosting platform implements:
 - `github-client.ts` — GitHub and GitHub Enterprise; the API base URL is the only
   difference between them.
 - `gitlab-client.ts` — GitLab REST v4 merge requests, project forks included.
+- `bitbucket-client.ts` — Bitbucket Cloud pull requests (username + app password).
 - `http.ts` — the shared HTTP client: transient failures (429, 5xx, network) are
   retried, a 4xx never is.
 

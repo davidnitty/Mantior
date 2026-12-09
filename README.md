@@ -68,12 +68,14 @@ pipeline works everywhere:
 | GitHub | ✅ github.com | `security.github_token` (or `GITHUB_TOKEN`) |
 | GitHub Enterprise | ✅ | the same token + `security.github_base_url` |
 | GitLab | ✅ gitlab.com and self-hosted | `security.gitlab_token` (or `GITLAB_TOKEN`), `security.gitlab_base_url` when self-hosted |
-| Bitbucket | 🚧 planned | the token is read, but no client has landed yet |
+| Bitbucket | ✅ Bitbucket Cloud | `security.bitbucket_token` + `security.bitbucket_username` (app passwords need both) |
 
 ```yaml
 security:
   github_token: ${GITHUB_TOKEN}
   gitlab_token: ${GITLAB_TOKEN}
+  bitbucket_token: ${BITBUCKET_TOKEN}
+  bitbucket_username: ${BITBUCKET_USERNAME}
   # A GitHub Enterprise install:
   github_base_url: https://github.acme.com
   # A self-hosted GitLab:
@@ -90,6 +92,10 @@ The platform is derived from the repository URL; `consumers[].platform` is only
 needed for a host Mantior does not know. A GitLab consumer gets a merge request,
 a GitHub one a pull request - everything else (the fix, the validation sandbox,
 the PR body, the rollback) is identical.
+
+Two platform differences are worth knowing, because Mantior says so instead of
+pretending: Bitbucket Cloud pull requests have no labels, and a declined
+Bitbucket pull request cannot be reopened through the API.
 
 ## How the fixes work
 
@@ -193,7 +199,7 @@ npm run build        # tsc → dist/
 **v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
 See [docs/resume-map.md](docs/resume-map.md).
 
-**v2 — reach.** Bitbucket · Azure DevOps (both behind the `PlatformClient` seam that GitHub, GitHub Enterprise and GitLab already use) · real OpenTelemetry SDK · config schema + watcher.
+**v2 — reach.** Azure DevOps (behind the `PlatformClient` seam that GitHub, GitHub Enterprise, GitLab and Bitbucket already use) · real OpenTelemetry SDK · config schema + watcher.
 
 **Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
 

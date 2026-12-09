@@ -1,3 +1,4 @@
+import { BitbucketClient } from './bitbucket-client';
 import { detectPlatform, type PlatformHints } from './detect';
 import { GitHubClient } from './github-client';
 import { GitLabClient } from './gitlab-client';
@@ -8,6 +9,8 @@ export interface PlatformCredentialSources {
   github_token?: string;
   gitlab_token?: string;
   bitbucket_token?: string;
+  /** The Bitbucket username the token belongs to - app passwords need one. */
+  bitbucket_username?: string;
   /** Tokens per platform, for setups that prefer one map over single keys. */
   platform_tokens?: Record<string, string>;
   /** The base URL of a GitHub Enterprise install. */
@@ -62,14 +65,20 @@ export function resolveRepo(
   return detectPlatform(repoUrl, { ...platformHints(security), platform });
 }
 
+/** The Bitbucket username, from the config or the environment. */
+export function resolveBitbucketUsername(security: PlatformCredentialSources): string {
+  return security.bitbucket_username ?? process.env.BITBUCKET_USERNAME ?? '';
+}
+
 /** The client that speaks to a repository's platform. */
 export function createPlatformClient(
   ref: RepoRef,
   security: PlatformCredentialSources,
 ): PlatformClient {
+  const platform: string = ref.platform;
   const token = resolveToken(ref.platform, security);
   if (token === '') {
-    throw new Error(`No ${ref.platform} token configured for ${ref.fullPath}`);
+    throw new Error(`No ${platform} token configured for ${ref.fullPath}`);
   }
 
   switch (ref.platform) {
@@ -77,7 +86,16 @@ export function createPlatformClient(
       return new GitHubClient({ token, baseUrl: security.github_base_url });
     case 'gitlab':
       return new GitLabClient({ token, baseUrl: security.gitlab_base_url });
+    case 'bitbucket': {
+      const username = resolveBitbucketUsername(security);
+      if (username === '') {
+        throw new Error(
+          'Bitbucket needs a username: set security.bitbucket_username or BITBUCKET_USERNAME.',
+        );
+      }
+      return new BitbucketClient({ token, username });
+    }
     default:
-      throw new Error(`Unsupported platform: ${ref.platform}`);
+      throw new Error(`Unsupported platform: ${platform}`);
   }
 }
