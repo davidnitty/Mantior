@@ -2,8 +2,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
-import { Octokit } from '@octokit/rest';
-
 import { AuditLogger } from './audit/logger';
 import { AutonomyLevel, AutonomyManager } from './autonomy/levels';
 import { configHash, loadConfig, type MantiorConfig } from './config/loader';
@@ -23,6 +21,8 @@ import { logger } from './logger';
 import { errorsTotal, scansTotal } from './metrics';
 import { Notifier } from './notifier';
 import { workflowEngine, type WorkflowStep } from './orchestration/workflow';
+import type { PlatformClient, PlatformKind, RepoRef } from './platforms/platform';
+import { createPlatformClient, resolveRepo } from './platforms/registry';
 import { PolicyEngine } from './policy/engine';
 import { PolicyGate, type GateDecision } from './policy/gate';
 import { approvalManager, type ApprovalManager } from './safety/approvals';
@@ -93,6 +93,8 @@ interface ConsumerOutcome {
   prUrl?: string;
   prNumber?: number;
   branch?: string;
+  /** The platform the consumer's pull request lives on. */
+  platform?: PlatformKind;
   manualInterventions: number;
   error?: string;
 }
@@ -133,6 +135,8 @@ interface ConsumerState {
   prUrl?: string;
   prNumber?: number;
   prBranch?: string;
+  /** The platform the consumer's pull request lives on. */
+  platform?: PlatformKind;
   /** The fix was replayed from the idempotency cache. */
   replayed?: boolean;
   error?: string;
@@ -243,10 +247,8 @@ export class Orchestrator {
 
     const fixer = new DeterministicFixer(process.env.OPENAI_API_KEY, llmRouter);
     const opener = new PROpener(config);
-    const token = config.security.github_token ?? process.env.GITHUB_TOKEN;
-    const deduper = new PRDeduplicator(
-      new Octokit({ auth: token ?? '', userAgent: 'Mantior/1.0' }),
-    );
+    const clientFor = (ref: RepoRef): PlatformClient => createPlatformClient(ref, config.security);
+    const deduper = new PRDeduplicator(clientFor);
 
     const userLevel = this.autonomyManager.getCurrentLevel();
     const canOpenPrs =
@@ -296,6 +298,7 @@ export class Orchestrator {
         repo: consumer.repo,
         language: consumer.language,
         branch: consumer.branch,
+        platform: consumer.platform,
         callSites: [],
         fixedFiles: {},
         manualInterventions: 0,
@@ -358,6 +361,7 @@ export class Orchestrator {
       prUrl: consumer.prUrl,
       prNumber: consumer.prNumber,
       branch: consumer.prBranch,
+      platform: consumer.platform,
       manualInterventions: consumer.manualInterventions,
       error: consumer.error,
     }));
@@ -815,14 +819,9 @@ export class Orchestrator {
       }
 
       try {
-        const parsed = parseRepoForPr(consumer.repo);
-        if (parsed) {
-          const existing = await deps.deduper.findExistingPR(
-            parsed.owner,
-            parsed.repo,
-            '',
-            state.changes,
-          );
+        const ref = resolveRepo(consumer.repo, state.config.security, consumer.platform);
+        if (ref) {
+          const existing = await deps.deduper.findExistingPR(ref, '');
           if (existing.exists) {
             logger.info(
               { repo: consumer.repo, prUrl: existing.prUrl },
@@ -859,6 +858,7 @@ export class Orchestrator {
           consumer.fixedFiles,
           state.changes,
           {
+            platform: consumer.platform,
             labels: state.config.rules.pr_labels,
             reviewers: state.config.rules.default_reviewer
               ? [state.config.rules.default_reviewer]
@@ -871,6 +871,7 @@ export class Orchestrator {
         consumer.prUrl = result.prUrl;
         consumer.prNumber = result.prNumber;
         consumer.prBranch = result.branchName;
+        consumer.platform = ref?.platform ?? consumer.platform;
       } catch (error) {
         consumer.error = error instanceof Error ? error.message : String(error);
         logger.error({ repo: consumer.repo, error: consumer.error }, 'Consumer processing failed');
@@ -997,6 +998,7 @@ export class Orchestrator {
             status: 'open',
             created_at: run.timestamp,
             changes: '[]',
+            platform: consumer.platform ?? 'github',
           });
         }
       }
@@ -1063,17 +1065,6 @@ export class Orchestrator {
 // ──────────────────────────────────────────────
 // HELPERS
 // ──────────────────────────────────────────────
-
-function parseRepoForPr(repo: string): { owner: string; repo: string } | null {
-  const trimmed = repo.trim().replace(/^git@/, '');
-  const match = /(?:github\.com[/:])?([^/]+)\/([^/]+?)(?:\.git)?$/.exec(trimmed);
-  if (!match) {
-    return null;
-  }
-  const owner = match[1] ?? '';
-  const name = match[2] ?? '';
-  return owner !== '' && name !== '' ? { owner, repo: name } : null;
-}
 
 function toPosix(value: string): string {
   return value.split('\\').join('/');

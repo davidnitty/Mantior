@@ -5,52 +5,64 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { AuditLogger } from '../../audit/logger';
-import type { PRReverter, RollbackOutcome, RollbackTarget } from '../../github/pr-reverter';
+import type {
+  OpenPullRequestInput,
+  OpenedPullRequest,
+  PlatformClient,
+  PullRequestInfo,
+  RepoRef,
+} from '../../platforms/platform';
 import { RollbackManager } from '../../safety/rollback';
 import { MantiorDatabase } from '../../state/database';
 import { rollbackCommand } from '../rollback-command';
 
-interface InspectResult {
-  action: 'closed' | 'reverted' | 'skipped';
-  detail: string;
-  state: string;
-  merged: boolean;
-  mergeSha?: string;
-  baseRef?: string;
-  headOwner?: string;
-  headRepo?: string;
-  headSha?: string;
+const mockGit = {
+  clone: jest.fn<(...args: unknown[]) => Promise<void>>(),
+  addConfig: jest.fn<(...args: unknown[]) => Promise<void>>(),
+  checkoutLocalBranch: jest.fn<(...args: unknown[]) => Promise<void>>(),
+  revert: jest.fn<(...args: unknown[]) => Promise<void>>(),
+  addRemote: jest.fn<(...args: unknown[]) => Promise<void>>(),
+  push: jest.fn<(...args: unknown[]) => Promise<void>>(),
+};
+
+jest.mock('simple-git', () => ({
+  __esModule: true,
+  default: jest.fn(() => mockGit),
+}));
+
+const getPullRequest = jest.fn<(r: RepoRef, n: number) => Promise<PullRequestInfo>>();
+const setPullRequestState =
+  jest.fn<(r: RepoRef, n: number, s: 'open' | 'closed') => Promise<void>>();
+const deleteBranch = jest.fn<(r: RepoRef, b: string) => Promise<void>>();
+const createBranch = jest.fn<(r: RepoRef, b: string, s: string) => Promise<void>>();
+const openPullRequest = jest.fn<(input: OpenPullRequestInput) => Promise<OpenedPullRequest>>();
+
+const client = {
+  platform: 'github',
+  getPullRequest,
+  setPullRequestState,
+  deleteBranch,
+  createBranch,
+  openPullRequest,
+  authenticatedRemoteUrl: () => 'https://x-access-token:token@github.com/acme/web.git',
+} as unknown as PlatformClient;
+
+const clientFor = jest.fn<(r: RepoRef) => PlatformClient>(() => client);
+
+function pullInfo(overrides: Partial<PullRequestInfo> = {}): PullRequestInfo {
+  return {
+    number: 7,
+    url: 'https://github.com/acme/web/pull/7',
+    state: 'open',
+    merged: false,
+    mergeSha: 'merge-sha',
+    headSha: 'head-sha',
+    baseRef: 'main',
+    headOwner: 'acme',
+    headRepo: 'web',
+    ...overrides,
+  };
 }
-
-const inspect = jest.fn<(target: RollbackTarget) => Promise<InspectResult>>();
-const close =
-  jest.fn<(target: RollbackTarget, owner: string, repo: string) => Promise<RollbackOutcome>>();
-const reopen = jest.fn<(target: RollbackTarget, owner: string, repo: string) => Promise<void>>();
-const restoreBranch =
-  jest.fn<(owner: string, repo: string, branch: string, sha: string) => Promise<void>>();
-const closeCompensating =
-  jest.fn<(owner: string, repo: string, prNumber: number, branch: string) => Promise<void>>();
-const revert =
-  jest.fn<
-    (
-      target: RollbackTarget,
-      owner: string,
-      repo: string,
-      mergeSha: string,
-      baseRef: string,
-      headOwner: string,
-      headRepo: string,
-    ) => Promise<RollbackOutcome>
-  >();
-
-const reverter = {
-  inspect,
-  close,
-  reopen,
-  restoreBranch,
-  closeCompensating,
-  revert,
-} as unknown as PRReverter;
 
 describe('rollbackCommand', () => {
   let testDir: string;
@@ -81,6 +93,7 @@ describe('rollbackCommand', () => {
       status: 'open',
       created_at: new Date().toISOString(),
       changes: '[]',
+      platform: 'github',
     });
   }
 
@@ -90,34 +103,17 @@ describe('rollbackCommand', () => {
     manager = new RollbackManager(new AuditLogger(db));
     scanId = seedScan();
 
-    inspect.mockResolvedValue({
-      action: 'closed',
-      detail: 'Pull request is open; closing it and deleting the branch',
-      state: 'open',
-      merged: false,
-      baseRef: 'main',
-      headOwner: 'acme',
-      headRepo: 'web',
-      headSha: 'head-sha',
-    });
-    close.mockImplementation(async (target: RollbackTarget) => ({
-      repo: target.repo,
-      prNumber: target.prNumber,
-      prUrl: target.prUrl,
-      action: 'closed',
-      detail: 'Pull request closed',
-    }));
-    reopen.mockResolvedValue(undefined);
-    restoreBranch.mockResolvedValue(undefined);
-    closeCompensating.mockResolvedValue(undefined);
-    revert.mockImplementation(async (target: RollbackTarget) => ({
-      repo: target.repo,
-      prNumber: target.prNumber,
-      prUrl: target.prUrl,
-      action: 'reverted',
-      detail: 'Compensating pull request opened',
-      compensatingPrUrl: 'https://github.com/acme/web/pull/99',
-    }));
+    getPullRequest.mockResolvedValue(pullInfo());
+    setPullRequestState.mockResolvedValue(undefined);
+    deleteBranch.mockResolvedValue(undefined);
+    createBranch.mockResolvedValue(undefined);
+    openPullRequest.mockResolvedValue({ number: 99, url: 'https://github.com/acme/web/pull/99' });
+    mockGit.clone.mockResolvedValue(undefined);
+    mockGit.addConfig.mockResolvedValue(undefined);
+    mockGit.checkoutLocalBranch.mockResolvedValue(undefined);
+    mockGit.revert.mockResolvedValue(undefined);
+    mockGit.addRemote.mockResolvedValue(undefined);
+    mockGit.push.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -126,110 +122,91 @@ describe('rollbackCommand', () => {
   });
 
   it('reports when there is nothing to roll back', async () => {
-    const report = await rollbackCommand({ json: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true }, { db, clientFor, manager });
 
     expect(report.considered).toBe(0);
     expect(report.closed).toBe(0);
     expect(report.outcomes).toHaveLength(0);
-    expect(inspect).not.toHaveBeenCalled();
+    expect(getPullRequest).not.toHaveBeenCalled();
   });
 
   it('inspects every pull request before changing anything', async () => {
     seedPr(7);
     seedPr(8);
 
-    await rollbackCommand({ json: true }, { db, reverter, manager });
+    await rollbackCommand({ json: true }, { db, clientFor, manager });
 
-    expect(inspect).toHaveBeenCalledTimes(2);
-    const lastInspect = Math.max(...inspect.mock.invocationCallOrder);
-    const firstClose = Math.min(...close.mock.invocationCallOrder);
-    expect(lastInspect).toBeLessThan(firstClose);
+    expect(getPullRequest).toHaveBeenCalledTimes(2);
+    const lastInspect = Math.max(...getPullRequest.mock.invocationCallOrder);
+    const firstChange = Math.min(...setPullRequestState.mock.invocationCallOrder);
+    expect(lastInspect).toBeLessThan(firstChange);
   });
 
   it('closes an open pull request', async () => {
     seedPr(7);
 
-    const report = await rollbackCommand({ json: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true }, { db, clientFor, manager });
 
     expect(report.closed).toBe(1);
     expect(report.failed).toBe(0);
-    expect(close).toHaveBeenCalledTimes(1);
-    expect(close.mock.calls[0][0].prNumber).toBe(7);
+    expect(setPullRequestState).toHaveBeenCalledTimes(1);
+    expect(setPullRequestState.mock.calls[0][1]).toBe(7);
   });
 
   it('opens a compensating pull request for a merged migration', async () => {
     seedPr(7);
-    inspect.mockResolvedValue({
-      action: 'reverted',
-      detail: 'Pull request was merged; opening a compensating pull request',
-      state: 'closed',
-      merged: true,
-      mergeSha: 'merge-sha',
-      baseRef: 'main',
-      headOwner: 'acme',
-      headRepo: 'web',
-    });
+    getPullRequest.mockResolvedValue(pullInfo({ state: 'merged', merged: true, number: 7 }));
 
-    const report = await rollbackCommand({ json: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true }, { db, clientFor, manager });
 
     expect(report.reverted).toBe(1);
     expect(report.closed).toBe(0);
-    expect(revert).toHaveBeenCalledWith(
-      expect.objectContaining({ prNumber: 7 }),
-      'acme',
-      'web',
-      'merge-sha',
-      'main',
-      'acme',
-      'web',
+    expect(mockGit.revert).toHaveBeenCalledWith('merge-sha', { '-m': '1', '--no-edit': null });
+    expect(openPullRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ headBranch: 'mantior/revert/pr-7', baseBranch: 'main' }),
     );
   });
 
   it('skips a pull request that was closed without merging', async () => {
     seedPr(7);
-    inspect.mockResolvedValue({
-      action: 'skipped',
-      detail: 'Pull request is closed and was never merged; nothing to undo',
-      state: 'closed',
-      merged: false,
-    });
+    getPullRequest.mockResolvedValue(pullInfo({ state: 'closed', merged: false }));
 
-    const report = await rollbackCommand({ json: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true }, { db, clientFor, manager });
 
     expect(report.skipped).toBe(1);
-    expect(close).not.toHaveBeenCalled();
-    expect(revert).not.toHaveBeenCalled();
+    expect(setPullRequestState).not.toHaveBeenCalled();
+    expect(openPullRequest).not.toHaveBeenCalled();
   });
 
   it('changes nothing in a dry run', async () => {
     seedPr(7);
 
-    const report = await rollbackCommand({ json: true, dryRun: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true, dryRun: true }, { db, clientFor, manager });
 
     expect(report.dryRun).toBe(true);
     expect(report.considered).toBe(1);
-    expect(close).not.toHaveBeenCalled();
-    expect(revert).not.toHaveBeenCalled();
+    expect(setPullRequestState).not.toHaveBeenCalled();
+    expect(openPullRequest).not.toHaveBeenCalled();
   });
 
   it('rolls back a single pull request', async () => {
     seedPr(7);
     seedPr(8);
 
-    const report = await rollbackCommand({ json: true, pr: '8' }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true, pr: '8' }, { db, clientFor, manager });
 
     expect(report.considered).toBe(1);
-    expect(close.mock.calls[0][0].prNumber).toBe(8);
+    expect(setPullRequestState.mock.calls[0][1]).toBe(8);
   });
 
   it('filters by repository', async () => {
     seedPr(7, 'https://github.com/acme/web.git');
     seedPr(8, 'https://github.com/other/service.git');
 
-    const report = await rollbackCommand({ json: true, repo: 'other' }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true, repo: 'other' }, { db, clientFor, manager });
 
     expect(report.considered).toBe(1);
-    expect(close.mock.calls[0][0].prNumber).toBe(8);
+    expect(setPullRequestState.mock.calls[0][1]).toBe(8);
   });
 
   it('rolls back the pull requests of a chosen scan', async () => {
@@ -243,23 +220,24 @@ describe('rollbackCommand', () => {
       status: 'open',
       created_at: new Date().toISOString(),
       changes: '[]',
+      platform: 'github',
     });
     seedPr(7);
 
     const report = await rollbackCommand(
       { json: true, scan: String(otherScan) },
-      { db, reverter, manager },
+      { db, clientFor, manager },
     );
 
     expect(report.considered).toBe(1);
     expect(report.scanId).toBe(otherScan);
-    expect(close.mock.calls[0][0].prNumber).toBe(9);
+    expect(setPullRequestState.mock.calls[0][1]).toBe(9);
   });
 
   it('reports the scan it rolled back', async () => {
     seedPr(7);
 
-    const report = await rollbackCommand({ json: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true }, { db, clientFor, manager });
 
     expect(report.scanId).toBe(scanId);
   });
@@ -267,24 +245,17 @@ describe('rollbackCommand', () => {
   it('unwinds the steps that succeeded when one of them fails', async () => {
     seedPr(7);
     seedPr(8);
-    close.mockImplementation(async (target: RollbackTarget) => {
-      if (target.prNumber === 8) {
+    setPullRequestState.mockImplementation(async (r: RepoRef, n: number) => {
+      if (n === 8) {
         throw new Error('GitHub is unreachable');
       }
-      return {
-        repo: target.repo,
-        prNumber: target.prNumber,
-        prUrl: target.prUrl,
-        action: 'closed',
-        detail: 'Pull request closed',
-      };
     });
 
-    const report = await rollbackCommand({ json: true }, { db, reverter, manager });
+    const report = await rollbackCommand({ json: true }, { db, clientFor, manager });
 
     expect(report.failed).toBe(1);
-    expect(reopen).toHaveBeenCalledTimes(1);
-    expect(restoreBranch).toHaveBeenCalledTimes(1);
+    expect(setPullRequestState).toHaveBeenCalledWith(expect.anything(), 7, 'open');
+    expect(createBranch).toHaveBeenCalledTimes(1);
     expect(report.closed).toBe(0);
     expect(report.skipped).toBe(1);
     expect(report.outcomes[0].undone).toBe(true);

@@ -83,6 +83,7 @@ consumers:
 
 security:
   github_token: \${GITHUB_TOKEN}
+  gitlab_token: \${GITLAB_TOKEN}
 
 rules:
   auto_pr: true
@@ -441,7 +442,7 @@ export function setupRollbackCommand(program: Command): void {
   program
     .command('rollback')
     .description('Undo the pull requests Mantior opened (close them, or revert a merged one)')
-    .option('-c, --config <path>', 'Path to config file (used for the GitHub token)')
+    .option('-c, --config <path>', 'Path to config file (used for the platform tokens)')
     .option('--scan <id>', 'Scan whose pull requests to roll back (defaults to the latest)')
     .option('--pr <number>', 'Roll back a single pull request')
     .option('--repo <owner/name>', 'Only pull requests for this repository')

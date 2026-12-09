@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { load as loadYaml } from 'js-yaml';
 
 import { logger } from '../logger';
+import type { PlatformKind } from '../platforms/platform';
 
 // ──────────────────────────────────────────────
 // CONFIG TYPES
@@ -26,10 +27,20 @@ export interface ConsumerConfig {
   repo: string;
   branch: string;
   language: string;
+  /** The platform the repository lives on, when it cannot be derived from the URL. */
+  platform?: PlatformKind;
 }
 
 export interface SecurityConfig {
   github_token?: string;
+  gitlab_token?: string;
+  bitbucket_token?: string;
+  /** Tokens per platform, for setups that prefer one map over single keys. */
+  platform_tokens?: Record<string, string>;
+  /** The base URL of a GitHub Enterprise install, e.g. https://github.acme.com */
+  github_base_url?: string;
+  /** The base URL of a self-hosted GitLab install, e.g. https://gitlab.acme.com */
+  gitlab_base_url?: string;
 }
 
 export interface RulesConfig {
@@ -189,15 +200,52 @@ function parseConsumers(raw: unknown): ConsumerConfig[] {
       repo: requiredString(consumer.repo, `consumers[${index}].repo`),
       branch: optionalString(consumer.branch, `consumers[${index}].branch`) ?? 'main',
       language: optionalString(consumer.language, `consumers[${index}].language`) ?? 'typescript',
+      platform: parsePlatform(consumer.platform, `consumers[${index}].platform`),
     };
   });
 }
 
+/** The platform of a consumer, when the config states one. */
+function parsePlatform(value: unknown, label: string): PlatformKind | undefined {
+  const platform = optionalString(value, label);
+  if (platform === undefined) {
+    return undefined;
+  }
+  if (platform === 'github' || platform === 'gitlab' || platform === 'bitbucket') {
+    return platform;
+  }
+  throw new ConfigError(`${label} must be one of: github, gitlab, bitbucket`);
+}
+
 function parseSecurity(raw: unknown): SecurityConfig {
   const security = asRecord(raw, 'security');
-  const configToken = optionalString(security.github_token, 'security.github_token');
-  const token = configToken ?? process.env.GITHUB_TOKEN;
-  return { github_token: token };
+  return {
+    github_token:
+      optionalString(security.github_token, 'security.github_token') ?? process.env.GITHUB_TOKEN,
+    gitlab_token:
+      optionalString(security.gitlab_token, 'security.gitlab_token') ?? process.env.GITLAB_TOKEN,
+    bitbucket_token:
+      optionalString(security.bitbucket_token, 'security.bitbucket_token') ??
+      process.env.BITBUCKET_TOKEN,
+    platform_tokens: parsePlatformTokens(security.platform_tokens),
+    github_base_url: optionalString(security.github_base_url, 'security.github_base_url'),
+    gitlab_base_url: optionalString(security.gitlab_base_url, 'security.gitlab_base_url'),
+  };
+}
+
+/** The per-platform token map, when the config uses one. */
+function parsePlatformTokens(raw: unknown): Record<string, string> | undefined {
+  if (isNil(raw)) {
+    return undefined;
+  }
+  const tokens: Record<string, string> = {};
+  for (const [platform, value] of Object.entries(asRecord(raw, 'security.platform_tokens'))) {
+    const token = optionalString(value, `security.platform_tokens.${platform}`);
+    if (token) {
+      tokens[platform] = token;
+    }
+  }
+  return Object.keys(tokens).length > 0 ? tokens : undefined;
 }
 
 function parseRules(raw: unknown): RulesConfig {

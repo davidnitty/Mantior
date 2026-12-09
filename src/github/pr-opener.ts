@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { Octokit } from '@octokit/rest';
 import simpleGit from 'simple-git';
 
 import type { MantiorConfig } from '../config/loader';
 import type { BreakingChange } from '../diff/engine';
 import { logger } from '../logger';
 import { prsOpened } from '../metrics';
+import type { PlatformClient, PlatformKind, RepoRef } from '../platforms/platform';
+import { createPlatformClient, hasAnyToken, resolveRepo } from '../platforms/registry';
 
 export enum PROpeningStrategy {
   DIRECT = 'direct',
@@ -22,6 +23,8 @@ export interface PROptions {
   labels?: string[];
   reviewers?: string[];
   draft?: boolean;
+  /** The platform of the repository, when it cannot be derived from the URL. */
+  platform?: PlatformKind;
 }
 
 export interface PROpeningResult {
@@ -36,20 +39,17 @@ export interface PROpeningResult {
 const BRANCH_PREFIX = 'mantior/auto-fix';
 
 /**
- * Direct-branch-first, fork-fallback PR opener. Idempotent callers pair this
- * with PRDeduplicator.openPrIfMissing to avoid duplicate PRs.
+ * Pull request opener, across platforms.
+ *
+ * The git work - branch, files, commit, push - is the same everywhere; what
+ * differs per platform (forks, tokens, PR or MR creation, labels, reviewers)
+ * lives behind the platform client.
  */
 export class PROpener {
-  private readonly octokit: Octokit;
-  private readonly token: string;
-
-  constructor(private readonly config: MantiorConfig) {
-    this.token = config.security.github_token ?? process.env.GITHUB_TOKEN ?? '';
-    this.octokit = new Octokit({ auth: this.token, userAgent: 'Mantior/1.0' });
-  }
+  constructor(private readonly config: MantiorConfig) {}
 
   get enabled(): boolean {
-    return this.token !== '';
+    return hasAnyToken(this.config.security);
   }
 
   async createPR(
@@ -61,21 +61,20 @@ export class PROpener {
     options: PROptions = {},
   ): Promise<PROpeningResult> {
     const startTime = Date.now();
-    logger.info({ repoUrl, baseBranch, changeCount: changes.length }, 'Creating PR');
 
-    const repoInfo = parseRepoUrl(repoUrl);
-    if (!repoInfo) {
-      throw new Error(`Invalid repo URL: ${repoUrl}`);
+    const ref = resolveRepo(repoUrl, this.config.security, options.platform);
+    if (!ref) {
+      throw new Error(`Unsupported repository URL: ${repoUrl}`);
     }
-    const { owner, repo } = repoInfo;
-    if (!this.enabled) {
-      throw new Error(`Cannot open PR: no GitHub token configured for ${owner}/${repo}`);
-    }
+    const client = createPlatformClient(ref, this.config.security);
 
-    const strategy = await this.determineStrategy(owner, repo, options.strategy);
+    logger.info(
+      { repoUrl, platform: ref.platform, baseBranch, changeCount: changes.length },
+      'Creating PR',
+    );
+
+    const { strategy, targetOwner } = await this.determineStrategy(client, ref, options.strategy);
     const branchName = this.generateBranchName();
-    const targetOwner =
-      strategy === PROpeningStrategy.FORK ? await this.getForkOwner(owner, repo) : owner;
 
     const git = simpleGit(repoPath);
     await git.checkoutLocalBranch(branchName);
@@ -94,47 +93,43 @@ export class PROpener {
     await git.commit(commitMessage);
 
     const remote = strategy === PROpeningStrategy.FORK ? 'fork' : 'origin';
-    const targetRepoUrl = `https://x-access-token:${this.token}@github.com/${targetOwner}/${repo}.git`;
+    const targetRepoUrl = client.authenticatedRemoteUrl(ref, targetOwner);
     if (strategy === PROpeningStrategy.FORK) {
       await git.addRemote(remote, targetRepoUrl);
     }
     await git.push(remote, branchName, ['--set-upstream']);
 
-    const pr = await this.openPullRequest(
-      owner,
-      repo,
-      targetOwner,
-      branchName,
+    const opened = await client.openPullRequest({
+      ref,
+      headBranch: branchName,
+      headOwner: targetOwner,
       baseBranch,
-      changes,
-      options,
-    );
+      title: options.prTitle ?? this.generatePRTitle(changes),
+      body: options.prBody ?? this.generatePRBody(changes),
+      labels: options.labels,
+      reviewers: options.reviewers,
+      draft: options.draft,
+    });
 
-    if (options.labels && options.labels.length > 0) {
-      await this.addLabels(owner, repo, pr.data.number, options.labels);
-    }
-    if (options.reviewers && options.reviewers.length > 0) {
-      await this.requestReviewers(owner, repo, pr.data.number, options.reviewers);
-    }
-
-    prsOpened.inc({ repo, status: 'success' });
+    prsOpened.inc({ repo: ref.repo, status: 'success' });
     logger.info(
       {
-        prUrl: pr.data.html_url,
-        prNumber: pr.data.number,
+        prUrl: opened.url,
+        prNumber: opened.number,
         duration: (Date.now() - startTime) / 1000,
         strategy,
+        platform: ref.platform,
       },
       'PR opened successfully',
     );
 
     return {
-      prUrl: pr.data.html_url,
-      prNumber: pr.data.number,
+      prUrl: opened.url,
+      prNumber: opened.number,
       branchName,
       strategy,
-      repo,
-      owner,
+      repo: ref.repo,
+      owner: ref.owner,
     };
   }
 
@@ -143,81 +138,25 @@ export class PROpener {
   // ──────────────────────────────────────────────
 
   private async determineStrategy(
-    owner: string,
-    repo: string,
+    client: PlatformClient,
+    ref: RepoRef,
     preferred?: PROpeningStrategy,
-  ): Promise<PROpeningStrategy> {
+  ): Promise<{ strategy: PROpeningStrategy; targetOwner: string }> {
     if (preferred === PROpeningStrategy.FORK) {
-      return PROpeningStrategy.FORK;
+      return { strategy: PROpeningStrategy.FORK, targetOwner: await client.ensureFork(ref) };
+    }
+    if (await client.canPushDirectly(ref)) {
+      return { strategy: PROpeningStrategy.DIRECT, targetOwner: ref.owner };
     }
     try {
-      const user = await this.octokit.users.getAuthenticated();
-      const { data: permissions } = await this.octokit.repos.getCollaboratorPermissionLevel({
-        owner,
-        repo,
-        username: user.data.login,
-      });
-      if (permissions.permission === 'admin' || permissions.permission === 'write') {
-        return PROpeningStrategy.DIRECT;
-      }
-    } catch {
-      logger.debug({ owner, repo }, 'No direct write access, falling back to fork');
+      return { strategy: PROpeningStrategy.FORK, targetOwner: await client.ensureFork(ref) };
+    } catch (error) {
+      logger.warn(
+        { owner: ref.owner, repo: ref.repo, error: error instanceof Error ? error.message : error },
+        'Failed to create fork',
+      );
+      throw new Error(`Cannot open PR: no write access and cannot fork ${ref.owner}/${ref.repo}`);
     }
-    try {
-      await this.octokit.repos.createFork({ owner, repo });
-      return PROpeningStrategy.FORK;
-    } catch {
-      logger.warn({ owner, repo }, 'Failed to create fork');
-      throw new Error(`Cannot open PR: no write access and cannot fork ${owner}/${repo}`);
-    }
-  }
-
-  private async getForkOwner(owner: string, repo: string): Promise<string> {
-    const user = await this.octokit.users.getAuthenticated();
-    const username = user.data.login;
-    try {
-      const { data: forks } = await this.octokit.repos.listForks({
-        owner,
-        repo,
-        sort: 'newest',
-        per_page: 1,
-      });
-      if (forks.length > 0 && forks[0]?.owner?.login === username) {
-        return username;
-      }
-    } catch {
-      // Fall through and create the fork.
-    }
-    await this.octokit.repos.createFork({ owner, repo });
-    await this.delay(2000);
-    return username;
-  }
-
-  // ──────────────────────────────────────────────
-  // PR CREATION
-  // ──────────────────────────────────────────────
-
-  private openPullRequest(
-    owner: string,
-    repo: string,
-    targetOwner: string,
-    branchName: string,
-    baseBranch: string,
-    changes: BreakingChange[],
-    options: PROptions,
-  ): Promise<Awaited<ReturnType<Octokit['pulls']['create']>>> {
-    const title = options.prTitle ?? this.generatePRTitle(changes);
-    const body = options.prBody ?? this.generatePRBody(changes);
-    return this.octokit.pulls.create({
-      owner,
-      repo,
-      title,
-      body,
-      head: `${targetOwner}:${branchName}`,
-      base: baseBranch,
-      draft: options.draft ?? false,
-      maintainer_can_modify: true,
-    });
   }
 
   // ──────────────────────────────────────────────
@@ -266,58 +205,4 @@ Mantior is an AI agent that scans consumer codebases, detects breaking API chang
     const random = Math.random().toString(36).slice(2, 8);
     return `${BRANCH_PREFIX}-${timestamp}-${random}`;
   }
-
-  // ──────────────────────────────────────────────
-  // LABELS & REVIEWERS
-  // ──────────────────────────────────────────────
-
-  private async addLabels(
-    owner: string,
-    repo: string,
-    prNumber: number,
-    labels: string[],
-  ): Promise<void> {
-    try {
-      await this.octokit.issues.addLabels({ owner, repo, issue_number: prNumber, labels });
-    } catch (error) {
-      logger.warn({ owner, repo, prNumber, labels, error }, 'Failed to add labels');
-    }
-  }
-
-  private async requestReviewers(
-    owner: string,
-    repo: string,
-    prNumber: number,
-    reviewers: string[],
-  ): Promise<void> {
-    try {
-      await this.octokit.pulls.requestReviewers({ owner, repo, pull_number: prNumber, reviewers });
-    } catch (error) {
-      logger.warn({ owner, repo, prNumber, reviewers, error }, 'Failed to request reviewers');
-    }
-  }
-
-  // ──────────────────────────────────────────────
-  // HELPERS
-  // ──────────────────────────────────────────────
-
-  private delay(ms: number): Promise<void> {
-    return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
-  }
-}
-
-export function parseRepoUrl(repoUrl: string): { owner: string; repo: string } | null {
-  const sshMatch = /git@github\.com:(.+)\/(.+)\.git/.exec(repoUrl);
-  if (sshMatch) {
-    return { owner: sshMatch[1] ?? '', repo: sshMatch[2] ?? '' };
-  }
-  const httpsMatch = /https?:\/\/github\.com\/(.+)\/(.+?)(?:\.git)?$/.exec(repoUrl);
-  if (httpsMatch) {
-    return { owner: httpsMatch[1] ?? '', repo: httpsMatch[2] ?? '' };
-  }
-  const plainMatch = /^([^/]+)\/([^/]+)$/.exec(repoUrl);
-  if (plainMatch) {
-    return { owner: plainMatch[1] ?? '', repo: plainMatch[2] ?? '' };
-  }
-  return null;
 }

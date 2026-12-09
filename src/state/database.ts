@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 
 import { logger } from '../logger';
+import type { PlatformKind } from '../platforms/platform';
 
 // ──────────────────────────────────────────────
 // TYPES
@@ -33,6 +34,8 @@ export interface PRRecord {
   created_at: string;
   merged_at?: string;
   changes: string;
+  /** The platform the pull request lives on. */
+  platform: PlatformKind;
 }
 
 export interface ErrorRecord {
@@ -186,6 +189,7 @@ export class MantiorDatabase {
         created_at TEXT NOT NULL,
         merged_at TEXT,
         changes TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'github',
         FOREIGN KEY (scan_id) REFERENCES scans(id)
       );
 
@@ -282,6 +286,7 @@ export class MantiorDatabase {
   private migrate(): void {
     this.tryAddColumn('scans', 'config_hash', "TEXT DEFAULT ''");
     this.tryAddColumn('prs', 'changes', "TEXT DEFAULT '[]'");
+    this.tryAddColumn('prs', 'platform', "TEXT DEFAULT 'github'");
   }
 
   private tryAddColumn(table: string, column: string, definition: string): void {
@@ -316,8 +321,8 @@ export class MantiorDatabase {
 
   insertPR(pr: InsertPR): number {
     const stmt = this.db.prepare(
-      `INSERT INTO prs (scan_id, repo, pr_url, pr_number, branch, status, created_at, merged_at, changes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO prs (scan_id, repo, pr_url, pr_number, branch, status, created_at, merged_at, changes, platform)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const result = stmt.run(
       pr.scan_id,
@@ -329,6 +334,7 @@ export class MantiorDatabase {
       pr.created_at,
       pr.merged_at ?? null,
       pr.changes,
+      pr.platform,
     );
     return Number(result.lastInsertRowid);
   }

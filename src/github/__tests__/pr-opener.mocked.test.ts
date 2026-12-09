@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import type { MantiorConfig } from '../../config/loader';
 import type { BreakingChange } from '../../diff/engine';
-import { PROpener, PROpeningStrategy, parseRepoUrl } from '../pr-opener';
+import { detectPlatform } from '../../platforms/detect';
+import { PROpener, PROpeningStrategy } from '../pr-opener';
 
 // Mocked GitHub/simple-git so the full PR-opening flow runs without a token.
 const mockGit = {
@@ -70,10 +71,14 @@ describe('PROpener (mocked GitHub)', () => {
   });
 
   it('parses https, ssh and plain repo URLs', () => {
-    expect(parseRepoUrl('https://github.com/acme/web.git')).toEqual({ owner: 'acme', repo: 'web' });
-    expect(parseRepoUrl('git@github.com:acme/web.git')).toEqual({ owner: 'acme', repo: 'web' });
-    expect(parseRepoUrl('acme/web')).toEqual({ owner: 'acme', repo: 'web' });
-    expect(parseRepoUrl('not-a-repo')).toBeNull();
+    expect(detectPlatform('https://github.com/acme/web.git')).toMatchObject({
+      owner: 'acme',
+      repo: 'web',
+      platform: 'github',
+    });
+    expect(detectPlatform('git@github.com:acme/web.git')).toMatchObject({ owner: 'acme' });
+    expect(detectPlatform('acme/web')).toMatchObject({ owner: 'acme', repo: 'web' });
+    expect(detectPlatform('not-a-repo')).toBeUndefined();
   });
 
   it('opens a PR directly when the user has write access', async () => {
@@ -154,6 +159,6 @@ describe('PROpener (mocked GitHub)', () => {
     const opener = new PROpener(config);
     await expect(
       opener.createPR(testDir, 'https://not-github.com/x', 'main', {}, [change]),
-    ).rejects.toThrow('Invalid repo URL');
+    ).rejects.toThrow('Unsupported repository URL');
   });
 });

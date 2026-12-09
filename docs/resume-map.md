@@ -15,8 +15,8 @@ idle, and what to do next.
 | :--- | :--- |
 | Type-check | clean — `tsc --noEmit`, exit 0 |
 | Lint | clean — `eslint --max-warnings=0`, exit 0 |
-| Tests | 302 passing / 304 (50 suites passed, 2 skipped) |
-| Coverage | 80.40% statements · 63.95% branches · 82.38% functions |
+| Tests | 385 passing / 387 (56 suites passed, 2 skipped) |
+| Coverage | 82.25% statements · 65.19% branches · 84.87% functions |
 | Workflow coverage | `src/orchestrator.ts` 66.9% (was 11.9%) |
 
 **Mantior v1 shipped. The wiring pass is now done**: the `WorkflowEngine`,
@@ -198,14 +198,48 @@ and the deterministic fixer does not consume the same context.
 
 ---
 
-## 9. Reading order
+## 9. The platform layer is real
+
+The code used to speak Octokit everywhere: `pr-opener.ts`, `pr-dedupe.ts` and
+`pr-reverter.ts` each called the GitHub API themselves, and the config knew one
+token. There is now a seam:
+
+| Module | What it does |
+| :--- | :--- |
+| `src/platforms/platform.ts` | the `PlatformClient` contract every platform implements, plus `RepoRef` |
+| `src/platforms/detect.ts` | a consumer's repository URL → platform + repository (HTTPS, SSH, plain `owner/repo`) |
+| `src/platforms/registry.ts` | the token of a platform (config first, environment second) and the client |
+| `src/platforms/github-client.ts` | GitHub and GitHub Enterprise - one implementation, the API base URL is the only difference |
+| `src/platforms/gitlab-client.ts` | GitLab REST v4 merge requests, project forks included |
+| `src/platforms/http.ts` | the shared HTTP client: retries 429/5xx/network, never a 4xx |
+
+The git work (branch, files, commit, push) stayed where it was - it is the same
+on every platform. What moved behind the seam: forks, tokens, pull request vs.
+merge request, labels, reviewers, branch management and the CI wait.
+
+Three consequences worth knowing:
+
+- `mantior rollback` now works on GitLab too, because the reverter asks the
+  platform what state a pull request is in instead of assuming GitHub.
+- The `prs` table records the platform of every pull request, so a rollback can
+  find the right client later.
+- `pr-monitor.ts` was deleted: the CI wait belongs to the platform client, and
+  nothing called it.
+
+Bitbucket is detected but has no client yet - the registry refuses it with a
+clear error rather than pretending.
+
+---
+
+## 10. Reading order
 
 1. `src/orchestrator.ts` — the workflow you now have (read this first)
 2. `src/policy/gate.ts` — the decision layer
 3. `src/policy/engine.ts` — the rules behind it
 4. `src/autonomy/levels.ts` — the dial
 5. `src/orchestration/workflow.ts` — the engine that runs the steps
-6. `src/dashboard/api.ts` — the API surface over all of it
+6. `src/platforms/platform.ts` — the seam every code-hosting platform implements
+7. `src/dashboard/api.ts` — the API surface over all of it
 
 Section 5 is the table of contents for the idle layer. (The `src/core/index.ts`
 barrel that used to list it was deleted — nothing imported it.)

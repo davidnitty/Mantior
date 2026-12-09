@@ -93,12 +93,26 @@ and rollback-on-failure. `runWorkflow()` awaits completion (the orchestrator's p
 `startWorkflow()` is the fire-and-forget variant for event-driven callers. Finished
 workflows stay in memory so the dashboard can list them, capped at the most recent 100.
 
-### PR Opener (`src/github/`)
-- `pr-opener.ts` — direct-branch strategy with automatic fork fallback.
+### Platform Layer (`src/platforms/`)
+The seam every code-hosting platform implements:
+- `platform.ts` — the `PlatformClient` contract (open, inspect, list, close, label,
+  review, branch and CI operations) and `RepoRef` (host, owner, repository).
+- `detect.ts` — turns a consumer's repository URL into a platform and repository
+  (HTTPS, SSH and plain `owner/repo`); GitHub Enterprise and self-hosted GitLab are
+  recognised from their configured base URL.
+- `registry.ts` — resolves the token of a platform (config first, environment second)
+  and hands out the client.
+- `github-client.ts` — GitHub and GitHub Enterprise; the API base URL is the only
+  difference between them.
+- `gitlab-client.ts` — GitLab REST v4 merge requests, project forks included.
+- `http.ts` — the shared HTTP client: transient failures (429, 5xx, network) are
+  retried, a 4xx never is.
+
+### Pull Requests (`src/github/`)
+- `pr-opener.ts` — the git work (branch, files, commit, push) plus the platform calls.
 - `pr-dedupe.ts` — never opens duplicate PRs; closes stale ones.
-- `pr-monitor.ts` — waits for CI checks.
-- GitLab (v2) and Bitbucket (v3) clients land in `src/platforms/`; the platform
-  seam is introduced together with the first real implementation.
+- `pr-reverter.ts` — the rollback: closes an open migration, opens a compensating
+  pull request for a merged one.
 
 ### Database (`src/state/database.ts`)
 SQLite at `~/.mantior/mantior.db`. Tables: `scans`, `prs`, `errors`, `metrics`,

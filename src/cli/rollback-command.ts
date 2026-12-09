@@ -1,19 +1,21 @@
-import { Octokit } from '@octokit/rest';
 import chalk from 'chalk';
 
 import { loadConfig } from '../config/loader';
-import {
-  parseRepoUrl,
-  PRReverter,
-  type RollbackOutcome,
-  type RollbackTarget,
-} from '../github/pr-reverter';
+import { PRReverter, type RollbackOutcome, type RollbackTarget } from '../github/pr-reverter';
 import { logger } from '../logger';
+import { detectPlatform } from '../platforms/detect';
+import type { PlatformClient, PlatformClientFactory, RepoRef } from '../platforms/platform';
+import {
+  createPlatformClient,
+  hasAnyToken,
+  platformHints,
+  type PlatformCredentialSources,
+} from '../platforms/registry';
 import { rollbackManager, type RollbackManager, type RollbackStep } from '../safety/rollback';
 import { MantiorDatabase } from '../state/database';
 
 export interface RollbackOptions {
-  /** Optional config file — only used to pick up a GitHub token. */
+  /** Optional config file - only used for platform tokens and base URLs. */
   config?: string;
   /** Scan whose pull requests to roll back (defaults to the latest scan). */
   scan?: string;
@@ -40,8 +42,8 @@ export interface RollbackReport {
 export interface RollbackDeps {
   /** Database the recorded pull requests are read from. */
   db?: MantiorDatabase;
-  /** The GitHub side of the rollback. */
-  reverter?: PRReverter;
+  /** The client that talks to a repository's platform. */
+  clientFor?: PlatformClientFactory;
   /** The plan runner the rollback steps are executed with. */
   manager?: RollbackManager;
 }
@@ -82,55 +84,57 @@ export async function rollbackCommand(
     return report;
   }
 
-  let reverter = deps.reverter;
-  if (!reverter) {
-    const token = resolveToken(options.config);
-    if (!token) {
-      throw new Error(
-        'No GitHub token available. Set GITHUB_TOKEN or point --config at a config with a token.',
-      );
-    }
-    const octokit = new Octokit({ auth: token, userAgent: 'Mantior/1.0' });
-    reverter = new PRReverter(octokit, token);
+  const security = resolveSecurity(options.config);
+  if (!hasAnyToken(security)) {
+    throw new Error(
+      'No platform token available. Set GITHUB_TOKEN or GITLAB_TOKEN, or point --config at a config with a token.',
+    );
   }
-  const activeReverter = reverter;
+
+  const clientFor =
+    deps.clientFor ?? ((ref: RepoRef): PlatformClient => createPlatformClient(ref, security));
+  const reverter = new PRReverter(clientFor);
 
   // Inspect everything before touching anything.
   const inspected: InspectedTarget[] = [];
 
   for (const target of targets) {
-    const parsed = parseRepoUrl(target.repo);
-    if (!parsed) {
+    const ref = detectPlatform(target.repo, platformHints(security));
+    if (!ref) {
       inspected.push({
         target,
         action: 'skipped',
-        detail: 'Not a GitHub repository',
-        owner: '',
-        repo: '',
-        headOwner: '',
-        headRepo: '',
+        detail: 'Not a supported repository',
       });
       continue;
     }
 
-    const state = await reverter.inspect(target);
-    inspected.push({
-      target,
-      action: state.action,
-      detail: state.detail,
-      owner: parsed.owner,
-      repo: parsed.repo,
-      mergeSha: state.mergeSha,
-      baseRef: state.baseRef,
-      headOwner: state.headOwner ?? parsed.owner,
-      headRepo: state.headRepo ?? parsed.repo,
-      headSha: state.headSha,
-    });
+    try {
+      const state = await reverter.inspect(target);
+      inspected.push({
+        target,
+        action: state.action,
+        detail: state.detail,
+        ref: state.ref ?? ref,
+        mergeSha: state.mergeSha,
+        baseRef: state.baseRef,
+        headOwner: state.headOwner,
+        headRepo: state.headRepo,
+        headSha: state.headSha,
+      });
+    } catch (error) {
+      inspected.push({
+        target,
+        action: 'skipped',
+        detail: error instanceof Error ? error.message : String(error),
+        ref,
+      });
+    }
   }
 
   if (!json) {
     console.log(chalk.blue('\n🛡️  MANTIOR ROLLBACK\n'));
-    console.log(chalk.gray(`Scan #${report.scanId ?? '-'} — ${inspected.length} pull request(s)`));
+    console.log(chalk.gray(`Scan #${report.scanId ?? '-'} - ${inspected.length} pull request(s)`));
     for (const item of inspected) {
       const label = `${item.target.repo}#${item.target.prNumber}`;
       console.log(chalk.gray('  ' + label.padEnd(40) + item.detail));
@@ -162,12 +166,12 @@ export async function rollbackCommand(
       type: 'revert',
       description: `Undo pull request #${item.target.prNumber} in ${item.target.repo}`,
       execute: async () => {
-        const outcome = await perform(activeReverter, item);
+        const outcome = await perform(reverter, item);
         outcomes.set(outcomeKey(item), outcome);
         report.outcomes.push(outcome);
       },
       revert: async () => {
-        await undo(activeReverter, item, outcomes.get(outcomeKey(item)));
+        await undo(reverter, item, outcomes.get(outcomeKey(item)));
       },
     });
   }
@@ -211,47 +215,47 @@ interface InspectedTarget {
   target: RollbackTarget;
   action: 'closed' | 'reverted' | 'skipped';
   detail: string;
-  owner: string;
-  repo: string;
+  ref?: RepoRef;
   mergeSha?: string;
   baseRef?: string;
-  headOwner: string;
-  headRepo: string;
+  headOwner?: string;
+  headRepo?: string;
   headSha?: string;
 }
 
 /** Perform the rollback for one inspected pull request. */
 function perform(reverter: PRReverter, item: InspectedTarget): Promise<RollbackOutcome> {
+  if (!item.ref) {
+    return Promise.resolve(skippedOutcome(item, item.detail));
+  }
   if (item.action === 'closed') {
-    return reverter.close(item.target, item.owner, item.repo);
+    return reverter.close(item.target, item.ref);
   }
   if (item.action === 'reverted') {
     if (!item.mergeSha || !item.baseRef) {
-      return Promise.resolve({
-        repo: item.target.repo,
-        prNumber: item.target.prNumber,
-        prUrl: item.target.prUrl,
-        action: 'skipped',
-        detail: 'The merge commit could not be determined',
-      });
+      return Promise.resolve(skippedOutcome(item, 'The merge commit could not be determined'));
     }
     return reverter.revert(
       item.target,
-      item.owner,
-      item.repo,
+      item.ref,
       item.mergeSha,
       item.baseRef,
       item.headOwner,
       item.headRepo,
     );
   }
-  return Promise.resolve({
+  return Promise.resolve(skippedOutcome(item, item.detail));
+}
+
+/** The outcome of a pull request that is left alone. */
+function skippedOutcome(item: InspectedTarget, detail: string): RollbackOutcome {
+  return {
     repo: item.target.repo,
     prNumber: item.target.prNumber,
     prUrl: item.target.prUrl,
     action: 'skipped',
-    detail: item.detail,
-  });
+    detail,
+  };
 }
 
 /** Undo a rollback step: reopen the pull request, or close the compensating one. */
@@ -260,11 +264,14 @@ async function undo(
   item: InspectedTarget,
   outcome?: RollbackOutcome,
 ): Promise<void> {
+  if (!item.ref) {
+    return;
+  }
   if (item.action === 'closed') {
-    await reverter.reopen(item.target, item.owner, item.repo);
+    await reverter.reopen(item.target, item.ref);
     if (item.headSha && item.target.branch) {
       try {
-        await reverter.restoreBranch(item.owner, item.repo, item.target.branch, item.headSha);
+        await reverter.restoreBranch(item.ref, item.target.branch, item.headSha);
       } catch (error) {
         logger.warn(
           { repo: item.target.repo, branch: item.target.branch },
@@ -280,8 +287,7 @@ async function undo(
     const number = prNumberFromUrl(outcome.compensatingPrUrl);
     if (number !== undefined) {
       await reverter.closeCompensating(
-        item.owner,
-        item.repo,
+        item.ref,
         number,
         `mantior/revert/pr-${item.target.prNumber}`,
       );
@@ -299,10 +305,12 @@ function markUndone(outcome?: RollbackOutcome): void {
   outcome.detail = outcome.detail + ' (undone: another step failed)';
 }
 
-/** The pull request number in a GitHub pull request URL. */
+/** The pull request number in a pull request URL. */
 function prNumberFromUrl(url: string): number | undefined {
   const match = /\/pull\/(\d+)/.exec(url);
-  return match ? Number.parseInt(match[1], 10) : undefined;
+  const mergeMatch = /\/merge_requests\/(\d+)/.exec(url);
+  const found = match ?? mergeMatch;
+  return found ? Number.parseInt(found[1], 10) : undefined;
 }
 
 /** Key under which an outcome is remembered, so it can be undone. */
@@ -340,24 +348,25 @@ function selectTargets(db: MantiorDatabase, options: RollbackOptions): RollbackT
       prUrl: record.pr_url,
       branch: record.branch,
       status: record.status,
+      platform: record.platform,
     }));
 }
 
-/** A GitHub token from the config file, or from the environment. */
-function resolveToken(configPath?: string): string {
+/** The platform credentials of a config file, or of the environment. */
+function resolveSecurity(configPath?: string): PlatformCredentialSources {
   if (configPath) {
     try {
-      const config = loadConfig(configPath);
-      const token = config.security.github_token ?? process.env.GITHUB_TOKEN;
-      if (token) {
-        return token;
-      }
+      return loadConfig(configPath).security;
     } catch {
-      // A missing or broken config is not fatal here: the environment token
-      // may still be enough to reach GitHub.
+      // A missing or broken config is not fatal here: the environment tokens
+      // may still be enough to reach the platform.
     }
   }
-  return process.env.GITHUB_TOKEN ?? '';
+  return {
+    github_token: process.env.GITHUB_TOKEN,
+    gitlab_token: process.env.GITLAB_TOKEN,
+    bitbucket_token: process.env.BITBUCKET_TOKEN,
+  };
 }
 
 function countOutcomes(report: RollbackReport): void {

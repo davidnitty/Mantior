@@ -1,0 +1,101 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { GitHubClient } from '../github-client';
+import { GitLabClient } from '../gitlab-client';
+import type { RepoRef } from '../platform';
+import { createPlatformClient, hasAnyToken, resolveRepo, resolveToken } from '../registry';
+
+const githubRef: RepoRef = {
+  platform: 'github',
+  host: 'github.com',
+  owner: 'acme',
+  repo: 'web',
+  fullPath: 'acme/web',
+};
+
+const gitlabRef: RepoRef = {
+  platform: 'gitlab',
+  host: 'gitlab.com',
+  owner: 'group',
+  repo: 'web',
+  fullPath: 'group/web',
+};
+
+describe('resolveToken', () => {
+  it('prefers the configured token over the environment', () => {
+    expect(resolveToken('github', { github_token: 'from-config' })).toBe('from-config');
+  });
+
+  it('falls back to the environment', () => {
+    expect(resolveToken('github', {})).toBe(process.env.GITHUB_TOKEN ?? '');
+    expect(resolveToken('gitlab', {})).toBe(process.env.GITLAB_TOKEN ?? '');
+  });
+
+  it('reads the per-platform token map', () => {
+    expect(resolveToken('gitlab', { platform_tokens: { gitlab: 'map-token' } })).toBe('map-token');
+  });
+});
+
+describe('hasAnyToken', () => {
+  it('is true when a platform token is configured', () => {
+    expect(hasAnyToken({ gitlab_token: 'token' })).toBe(true);
+  });
+
+  it('is false without any token', () => {
+    const github = process.env.GITHUB_TOKEN;
+    const gitlab = process.env.GITLAB_TOKEN;
+    const bitbucket = process.env.BITBUCKET_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.GITLAB_TOKEN;
+    delete process.env.BITBUCKET_TOKEN;
+
+    try {
+      expect(hasAnyToken({})).toBe(false);
+    } finally {
+      process.env.GITHUB_TOKEN = github;
+      process.env.GITLAB_TOKEN = gitlab;
+      process.env.BITBUCKET_TOKEN = bitbucket;
+    }
+  });
+});
+
+describe('resolveRepo', () => {
+  it('resolves a repository to its platform', () => {
+    expect(resolveRepo('https://gitlab.com/group/web.git', {})?.platform).toBe('gitlab');
+  });
+});
+
+describe('createPlatformClient', () => {
+  it('creates a GitHub client', () => {
+    const client = createPlatformClient(githubRef, { github_token: 'token' });
+
+    expect(client).toBeInstanceOf(GitHubClient);
+    expect(client.platform).toBe('github');
+  });
+
+  it('creates a GitLab client', () => {
+    const client = createPlatformClient(gitlabRef, { gitlab_token: 'token' });
+
+    expect(client).toBeInstanceOf(GitLabClient);
+    expect(client.platform).toBe('gitlab');
+  });
+
+  it('fails when the platform has no token', () => {
+    const gitlab = process.env.GITLAB_TOKEN;
+    delete process.env.GITLAB_TOKEN;
+
+    try {
+      expect(() => createPlatformClient(gitlabRef, {})).toThrow('No gitlab token configured');
+    } finally {
+      process.env.GITLAB_TOKEN = gitlab;
+    }
+  });
+
+  it('refuses a platform that has no implementation yet', () => {
+    const bitbucket: RepoRef = { ...githubRef, platform: 'bitbucket' };
+
+    expect(() => createPlatformClient(bitbucket, { bitbucket_token: 'token' })).toThrow(
+      'Unsupported platform: bitbucket',
+    );
+  });
+});
