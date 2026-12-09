@@ -98,14 +98,16 @@ The seam every code-hosting platform implements:
 - `platform.ts` — the `PlatformClient` contract (open, inspect, list, close, label,
   review, branch and CI operations) and `RepoRef` (host, owner, repository).
 - `detect.ts` — turns a consumer's repository URL into a platform and repository
-  (HTTPS, SSH and plain `owner/repo`); GitHub Enterprise and self-hosted GitLab are
-  recognised from their configured base URL.
+  (HTTPS, SSH and plain `owner/repo`); GitHub Enterprise, self-hosted GitLab and
+  Azure DevOps Server are recognised from their configured base URL.
 - `registry.ts` — resolves the token of a platform (config first, environment second)
   and hands out the client.
 - `github-client.ts` — GitHub and GitHub Enterprise; the API base URL is the only
   difference between them.
 - `gitlab-client.ts` — GitLab REST v4 merge requests, project forks included.
 - `bitbucket-client.ts` — Bitbucket Cloud pull requests (username + app password).
+- `azure-devops-client.ts` — Azure DevOps pull requests (personal access token); the
+  organization and the project come from the repository URL.
 - `http.ts` — the shared HTTP client: transient failures (429, 5xx, network) are
   retried, a 4xx never is.
 

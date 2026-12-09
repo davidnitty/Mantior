@@ -69,6 +69,7 @@ pipeline works everywhere:
 | GitHub Enterprise | ✅ | the same token + `security.github_base_url` |
 | GitLab | ✅ gitlab.com and self-hosted | `security.gitlab_token` (or `GITLAB_TOKEN`), `security.gitlab_base_url` when self-hosted |
 | Bitbucket | ✅ Bitbucket Cloud | `security.bitbucket_token` + `security.bitbucket_username` (app passwords need both) |
+| Azure DevOps | ✅ dev.azure.com and Server | `security.azure_devops_token` (or `AZURE_DEVOPS_TOKEN`), `security.azure_devops_base_url` for Server |
 
 ```yaml
 security:
@@ -76,10 +77,13 @@ security:
   gitlab_token: ${GITLAB_TOKEN}
   bitbucket_token: ${BITBUCKET_TOKEN}
   bitbucket_username: ${BITBUCKET_USERNAME}
+  azure_devops_token: ${AZURE_DEVOPS_TOKEN}
   # A GitHub Enterprise install:
   github_base_url: https://github.acme.com
   # A self-hosted GitLab:
   gitlab_base_url: https://gitlab.acme.com
+  # An Azure DevOps Server install:
+  azure_devops_base_url: https://tfs.acme.com/DefaultCollection
 
 consumers:
   - repo: https://gitlab.com/group/project.git
@@ -90,12 +94,14 @@ consumers:
 
 The platform is derived from the repository URL; `consumers[].platform` is only
 needed for a host Mantior does not know. A GitLab consumer gets a merge request,
-a GitHub one a pull request - everything else (the fix, the validation sandbox,
-the PR body, the rollback) is identical.
+a GitHub or Azure DevOps one a pull request - everything else (the fix, the
+validation sandbox, the PR body, the rollback) is identical.
 
-Two platform differences are worth knowing, because Mantior says so instead of
-pretending: Bitbucket Cloud pull requests have no labels, and a declined
-Bitbucket pull request cannot be reopened through the API.
+Three platform differences are worth knowing, because Mantior says so instead of
+pretending: Bitbucket Cloud pull requests have no labels, a declined Bitbucket
+pull request cannot be reopened through the API, and Azure DevOps pull requests
+have no labels either - their reviewers are Azure identities, so a reviewer
+name that matches no identity is skipped.
 
 ## How the fixes work
 
@@ -203,7 +209,7 @@ GitHub Enterprise, GitLab and Bitbucket Cloud behind one `PlatformClient` seam.
 **v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
 See [docs/resume-map.md](docs/resume-map.md).
 
-**v2 — reach.** Azure DevOps (behind the `PlatformClient` seam that GitHub, GitHub Enterprise, GitLab and Bitbucket already use) · real OpenTelemetry SDK · config schema + watcher.
+**v2 — reach.** Real OpenTelemetry SDK · config schema + watcher. Azure DevOps now joins the `PlatformClient` seam, so GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud and Azure DevOps all run the same pipeline.
 
 **Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
 

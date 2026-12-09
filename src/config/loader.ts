@@ -35,6 +35,8 @@ export interface SecurityConfig {
   github_token?: string;
   gitlab_token?: string;
   bitbucket_token?: string;
+  /** An Azure DevOps personal access token. */
+  azure_devops_token?: string;
   /** The Bitbucket username the token belongs to - app passwords need one. */
   bitbucket_username?: string;
   /** Tokens per platform, for setups that prefer one map over single keys. */
@@ -43,6 +45,8 @@ export interface SecurityConfig {
   github_base_url?: string;
   /** The base URL of a self-hosted GitLab install, e.g. https://gitlab.acme.com */
   gitlab_base_url?: string;
+  /** The base URL of an Azure DevOps Server install, e.g. https://tfs.acme.com */
+  azure_devops_base_url?: string;
 }
 
 export interface RulesConfig {
@@ -213,10 +217,15 @@ function parsePlatform(value: unknown, label: string): PlatformKind | undefined 
   if (platform === undefined) {
     return undefined;
   }
-  if (platform === 'github' || platform === 'gitlab' || platform === 'bitbucket') {
+  if (
+    platform === 'github' ||
+    platform === 'gitlab' ||
+    platform === 'bitbucket' ||
+    platform === 'azuredevops'
+  ) {
     return platform;
   }
-  throw new ConfigError(`${label} must be one of: github, gitlab, bitbucket`);
+  throw new ConfigError(`${label} must be one of: github, gitlab, bitbucket, azuredevops`);
 }
 
 function parseSecurity(raw: unknown): SecurityConfig {
@@ -232,9 +241,16 @@ function parseSecurity(raw: unknown): SecurityConfig {
     bitbucket_username:
       optionalString(security.bitbucket_username, 'security.bitbucket_username') ??
       process.env.BITBUCKET_USERNAME,
+    azure_devops_token:
+      optionalString(security.azure_devops_token, 'security.azure_devops_token') ??
+      process.env.AZURE_DEVOPS_TOKEN,
     platform_tokens: parsePlatformTokens(security.platform_tokens),
     github_base_url: optionalString(security.github_base_url, 'security.github_base_url'),
     gitlab_base_url: optionalString(security.gitlab_base_url, 'security.gitlab_base_url'),
+    azure_devops_base_url: optionalString(
+      security.azure_devops_base_url,
+      'security.azure_devops_base_url',
+    ),
   };
 }
 

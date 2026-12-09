@@ -366,6 +366,7 @@ function resolveSecurity(configPath?: string): PlatformCredentialSources {
     github_token: process.env.GITHUB_TOKEN,
     gitlab_token: process.env.GITLAB_TOKEN,
     bitbucket_token: process.env.BITBUCKET_TOKEN,
+    azure_devops_token: process.env.AZURE_DEVOPS_TOKEN,
   };
 }
 
