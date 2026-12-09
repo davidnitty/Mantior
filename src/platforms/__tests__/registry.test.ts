@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { BitbucketClient } from '../bitbucket-client';
 import { GitHubClient } from '../github-client';
 import { GitLabClient } from '../gitlab-client';
 import type { RepoRef } from '../platform';
@@ -91,11 +92,22 @@ describe('createPlatformClient', () => {
     }
   });
 
-  it('refuses a platform that has no implementation yet', () => {
+  it('creates a Bitbucket client', () => {
+    const bitbucket: RepoRef = { ...githubRef, platform: 'bitbucket' };
+    const client = createPlatformClient(bitbucket, {
+      bitbucket_token: 'token',
+      bitbucket_username: 'mantior-bot',
+    });
+
+    expect(client).toBeInstanceOf(BitbucketClient);
+    expect(client.platform).toBe('bitbucket');
+  });
+
+  it('fails when Bitbucket has no username', () => {
     const bitbucket: RepoRef = { ...githubRef, platform: 'bitbucket' };
 
     expect(() => createPlatformClient(bitbucket, { bitbucket_token: 'token' })).toThrow(
-      'Unsupported platform: bitbucket',
+      'Bitbucket needs a username',
     );
   });
 });

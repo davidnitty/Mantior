@@ -35,6 +35,8 @@ export interface SecurityConfig {
   github_token?: string;
   gitlab_token?: string;
   bitbucket_token?: string;
+  /** The Bitbucket username the token belongs to - app passwords need one. */
+  bitbucket_username?: string;
   /** Tokens per platform, for setups that prefer one map over single keys. */
   platform_tokens?: Record<string, string>;
   /** The base URL of a GitHub Enterprise install, e.g. https://github.acme.com */
@@ -227,6 +229,9 @@ function parseSecurity(raw: unknown): SecurityConfig {
     bitbucket_token:
       optionalString(security.bitbucket_token, 'security.bitbucket_token') ??
       process.env.BITBUCKET_TOKEN,
+    bitbucket_username:
+      optionalString(security.bitbucket_username, 'security.bitbucket_username') ??
+      process.env.BITBUCKET_USERNAME,
     platform_tokens: parsePlatformTokens(security.platform_tokens),
     github_base_url: optionalString(security.github_base_url, 'security.github_base_url'),
     gitlab_base_url: optionalString(security.gitlab_base_url, 'security.gitlab_base_url'),
