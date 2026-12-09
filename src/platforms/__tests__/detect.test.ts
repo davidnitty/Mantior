@@ -86,4 +86,45 @@ describe('detectPlatform', () => {
   it('needs a namespace and a repository name', () => {
     expect(detectPlatform('https://github.com/acme')).toBeUndefined();
   });
+
+  it('resolves an Azure DevOps repository', () => {
+    expect(detectPlatform('https://dev.azure.com/acme/Payments/_git/web')).toEqual({
+      platform: 'azuredevops',
+      host: 'dev.azure.com',
+      owner: 'Payments',
+      repo: 'web',
+      fullPath: 'acme/Payments/_git/web',
+      organization: 'acme',
+    });
+  });
+
+  it('resolves the Azure DevOps SSH form', () => {
+    const ref = detectPlatform('git@ssh.dev.azure.com:v3/acme/Payments/web');
+
+    expect(ref?.platform).toBe('azuredevops');
+    expect(ref?.host).toBe('dev.azure.com');
+    expect(ref?.owner).toBe('Payments');
+    expect(ref?.repo).toBe('web');
+    expect(ref?.organization).toBe('acme');
+  });
+
+  it('resolves an Azure DevOps Server install from its base URL', () => {
+    const ref = detectPlatform('https://tfs.acme.com/DefaultCollection/Payments/_git/web', {
+      azureBaseUrl: 'https://tfs.acme.com/DefaultCollection',
+    });
+
+    expect(ref?.platform).toBe('azuredevops');
+    expect(ref?.owner).toBe('Payments');
+    expect(ref?.organization).toBe('DefaultCollection');
+    expect(ref?.fullPath).toBe('DefaultCollection/Payments/_git/web');
+  });
+
+  it('resolves the legacy Azure DevOps host', () => {
+    const ref = detectPlatform('https://acme.visualstudio.com/Payments/_git/web');
+
+    expect(ref?.platform).toBe('azuredevops');
+    expect(ref?.host).toBe('acme.visualstudio.com');
+    expect(ref?.owner).toBe('Payments');
+    expect(ref?.organization).toBeUndefined();
+  });
 });

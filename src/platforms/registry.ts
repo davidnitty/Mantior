@@ -1,3 +1,4 @@
+import { AzureDevOpsClient } from './azure-devops-client';
 import { BitbucketClient } from './bitbucket-client';
 import { detectPlatform, type PlatformHints } from './detect';
 import { GitHubClient } from './github-client';
@@ -9,6 +10,8 @@ export interface PlatformCredentialSources {
   github_token?: string;
   gitlab_token?: string;
   bitbucket_token?: string;
+  /** An Azure DevOps personal access token. */
+  azure_devops_token?: string;
   /** The Bitbucket username the token belongs to - app passwords need one. */
   bitbucket_username?: string;
   /** Tokens per platform, for setups that prefer one map over single keys. */
@@ -17,12 +20,15 @@ export interface PlatformCredentialSources {
   github_base_url?: string;
   /** The base URL of a self-hosted GitLab install. */
   gitlab_base_url?: string;
+  /** The base URL of an Azure DevOps Server install. */
+  azure_devops_base_url?: string;
 }
 
 const ENV_VARS: Record<PlatformKind, string> = {
   github: 'GITHUB_TOKEN',
   gitlab: 'GITLAB_TOKEN',
   bitbucket: 'BITBUCKET_TOKEN',
+  azuredevops: 'AZURE_DEVOPS_TOKEN',
 };
 
 /** The token to use for a platform: the config first, then the environment. */
@@ -32,7 +38,9 @@ export function resolveToken(platform: PlatformKind, security: PlatformCredentia
       ? security.github_token
       : platform === 'gitlab'
         ? security.gitlab_token
-        : security.bitbucket_token;
+        : platform === 'bitbucket'
+          ? security.bitbucket_token
+          : security.azure_devops_token;
   const token = direct ?? security.platform_tokens?.[platform] ?? process.env[ENV_VARS[platform]];
   return token ?? '';
 }
@@ -45,7 +53,10 @@ export function hasAnyToken(security: PlatformCredentialSources): boolean {
   if (resolveToken('gitlab', security) !== '') {
     return true;
   }
-  return resolveToken('bitbucket', security) !== '';
+  if (resolveToken('bitbucket', security) !== '') {
+    return true;
+  }
+  return resolveToken('azuredevops', security) !== '';
 }
 
 /** How the platform of a repository URL is decided, from the credentials. */
@@ -53,6 +64,7 @@ export function platformHints(security: PlatformCredentialSources): PlatformHint
   return {
     githubBaseUrl: security.github_base_url,
     gitlabBaseUrl: security.gitlab_base_url,
+    azureBaseUrl: security.azure_devops_base_url,
   };
 }
 
@@ -95,6 +107,13 @@ export function createPlatformClient(
       }
       return new BitbucketClient({ token, username });
     }
+    case 'azuredevops':
+      return new AzureDevOpsClient({
+        token,
+        host: ref.host,
+        organization: ref.organization,
+        project: ref.owner,
+      });
     default:
       throw new Error(`Unsupported platform: ${platform}`);
   }

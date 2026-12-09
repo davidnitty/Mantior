@@ -4,6 +4,26 @@ All notable changes to Mantior are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Azure DevOps** behind the `PlatformClient` seam - `src/platforms/azure-devops-client.ts`
+  speaks the Git REST API of Azure DevOps Services and Azure DevOps Server: pull
+  requests, branch creation and deletion, repository forks, and the pipeline status
+  of the head commit. The organization and the project come from the repository URL
+  (`https://dev.azure.com/{organization}/{project}/_git/{repository}`), so no extra
+  configuration is needed beyond a token.
+- `security.azure_devops_token` (or `AZURE_DEVOPS_TOKEN`), and
+  `security.azure_devops_base_url` for an Azure DevOps Server install.
+- `consumers[].platform: azuredevops` for a host Mantior cannot recognise.
+
+### Changed
+
+- The shared HTTP client learned a bearer token, which is how Azure DevOps
+  authenticates a personal access token.
+- `RepoRef` carries the organization a repository lives in, which the platforms
+  scoped to one need.
 ## [1.2.0] - 2026-12-09
 
 ### Added

@@ -4,10 +4,10 @@
  * Everything Mantior does on a code-hosting platform goes through this
  * interface: opening pull requests, inspecting them, closing them, pushing
  * branches, labels and reviewers. The GitHub implementation came first;
- * GitLab and Bitbucket plug into the same contract.
+ * GitLab, Bitbucket and Azure DevOps plug into the same contract.
  */
 
-export type PlatformKind = 'github' | 'gitlab' | 'bitbucket';
+export type PlatformKind = 'github' | 'gitlab' | 'bitbucket' | 'azuredevops';
 
 /** A repository, resolved from a consumer's repository URL. */
 export interface RepoRef {
@@ -20,6 +20,11 @@ export interface RepoRef {
   repo: string;
   /** The full path, namespaces included: 'group/subgroup/project'. */
   fullPath: string;
+  /**
+   * The organization or collection a repository lives in, on the platforms
+   * that have one. Azure DevOps is scoped to an organization and a project.
+   */
+  organization?: string;
 }
 
 export type PullRequestState = 'open' | 'closed' | 'merged';

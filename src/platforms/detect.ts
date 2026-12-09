@@ -8,12 +8,20 @@ export interface PlatformHints {
   githubBaseUrl?: string;
   /** The base URL of a self-hosted GitLab installation. */
   gitlabBaseUrl?: string;
+  /** The base URL of an Azure DevOps Server installation. */
+  azureBaseUrl?: string;
 }
 
 const PUBLIC_HOSTS: Record<string, PlatformKind> = {
   'github.com': 'github',
   'gitlab.com': 'gitlab',
   'bitbucket.org': 'bitbucket',
+  'dev.azure.com': 'azuredevops',
+};
+
+/** The SSH hosts Azure DevOps clones from. */
+const AZURE_SSH_HOSTS: Record<string, string> = {
+  'ssh.dev.azure.com': 'dev.azure.com',
 };
 
 interface ParsedRepository {
@@ -83,7 +91,71 @@ function platformForHost(host: string, hints: PlatformHints): PlatformKind | und
   if (gitlabHost !== undefined && gitlabHost === host) {
     return 'gitlab';
   }
+  const azureHost = hostOf(hints.azureBaseUrl);
+  if (azureHost !== undefined && azureHost === host) {
+    return 'azuredevops';
+  }
+  if (host.endsWith('.visualstudio.com')) {
+    return 'azuredevops';
+  }
+  if (host in AZURE_SSH_HOSTS || host === 'vs-ssh.visualstudio.com') {
+    return 'azuredevops';
+  }
   return PUBLIC_HOSTS[host];
+}
+
+/**
+ * Resolve an Azure DevOps repository path.
+ *
+ * The HTTPS form is '{organization}/{project}/_git/{repository}', the SSH form
+ * is 'v3/{organization}/{project}/{repository}', and the legacy form leaves the
+ * organization in the host.
+ */
+function parseAzureRef(host: string, path: string): RepoRef | undefined {
+  const segments = path.split('/').filter(segment => segment.length > 0);
+  const gitIndex = segments.indexOf('_git');
+  let organization: string;
+  let project: string;
+  let repo: string;
+
+  if (gitIndex > 0) {
+    const left = segments.slice(0, gitIndex);
+    project = left[left.length - 1] ?? '';
+    organization = left.slice(0, -1).join('/');
+    repo = segments[gitIndex + 1] ?? '';
+  } else {
+    // The SSH form: v3/{organization}/{project}/{repository}
+    const withoutVersion = segments[0] === 'v3' ? segments.slice(1) : segments;
+    if (withoutVersion.length < 3) {
+      return undefined;
+    }
+    repo = withoutVersion[withoutVersion.length - 1] ?? '';
+    project = withoutVersion[withoutVersion.length - 2] ?? '';
+    organization = withoutVersion.slice(0, -2).join('/');
+  }
+
+  if (!repo || !project) {
+    return undefined;
+  }
+
+  // The SSH host is not the API host.
+  let apiHost = host;
+  if (AZURE_SSH_HOSTS[host] !== undefined) {
+    apiHost = AZURE_SSH_HOSTS[host] ?? host;
+  } else if (host === 'vs-ssh.visualstudio.com') {
+    apiHost = `${organization}.visualstudio.com`;
+    organization = '';
+  }
+
+  const fullPath = [organization, project, '_git', repo].filter(Boolean).join('/');
+  return {
+    platform: 'azuredevops',
+    host: apiHost,
+    owner: project,
+    repo,
+    fullPath,
+    organization: organization === '' ? undefined : organization,
+  };
 }
 
 /**
@@ -99,6 +171,10 @@ export function detectPlatform(repoUrl: string, hints: PlatformHints = {}): Repo
   const platform = hints.platform ?? platformForHost(parsed.host, hints);
   if (!platform) {
     return undefined;
+  }
+
+  if (platform === 'azuredevops') {
+    return parseAzureRef(parsed.host, parsed.path);
   }
 
   const segments = parsed.path.split('/').filter(segment => segment.length > 0);

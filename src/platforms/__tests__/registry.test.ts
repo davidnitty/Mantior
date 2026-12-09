@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { AzureDevOpsClient } from '../azure-devops-client';
 import { BitbucketClient } from '../bitbucket-client';
 import { GitHubClient } from '../github-client';
 import { GitLabClient } from '../gitlab-client';
@@ -22,6 +23,15 @@ const gitlabRef: RepoRef = {
   fullPath: 'group/web',
 };
 
+const azureRef: RepoRef = {
+  platform: 'azuredevops',
+  host: 'dev.azure.com',
+  owner: 'Payments',
+  repo: 'web',
+  fullPath: 'acme/Payments/_git/web',
+  organization: 'acme',
+};
+
 describe('resolveToken', () => {
   it('prefers the configured token over the environment', () => {
     expect(resolveToken('github', { github_token: 'from-config' })).toBe('from-config');
@@ -35,6 +45,11 @@ describe('resolveToken', () => {
   it('reads the per-platform token map', () => {
     expect(resolveToken('gitlab', { platform_tokens: { gitlab: 'map-token' } })).toBe('map-token');
   });
+
+  it('reads the Azure DevOps token', () => {
+    expect(resolveToken('azuredevops', { azure_devops_token: 'ado-token' })).toBe('ado-token');
+    expect(resolveToken('azuredevops', {})).toBe(process.env.AZURE_DEVOPS_TOKEN ?? '');
+  });
 });
 
 describe('hasAnyToken', () => {
@@ -46,12 +61,32 @@ describe('hasAnyToken', () => {
     const github = process.env.GITHUB_TOKEN;
     const gitlab = process.env.GITLAB_TOKEN;
     const bitbucket = process.env.BITBUCKET_TOKEN;
+    const azure = process.env.AZURE_DEVOPS_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.GITLAB_TOKEN;
+    delete process.env.BITBUCKET_TOKEN;
+    delete process.env.AZURE_DEVOPS_TOKEN;
+
+    try {
+      expect(hasAnyToken({})).toBe(false);
+    } finally {
+      process.env.GITHUB_TOKEN = github;
+      process.env.GITLAB_TOKEN = gitlab;
+      process.env.BITBUCKET_TOKEN = bitbucket;
+      process.env.AZURE_DEVOPS_TOKEN = azure;
+    }
+  });
+
+  it('is true when only an Azure DevOps token is configured', () => {
+    const github = process.env.GITHUB_TOKEN;
+    const gitlab = process.env.GITLAB_TOKEN;
+    const bitbucket = process.env.BITBUCKET_TOKEN;
     delete process.env.GITHUB_TOKEN;
     delete process.env.GITLAB_TOKEN;
     delete process.env.BITBUCKET_TOKEN;
 
     try {
-      expect(hasAnyToken({})).toBe(false);
+      expect(hasAnyToken({ azure_devops_token: 'ado-token' })).toBe(true);
     } finally {
       process.env.GITHUB_TOKEN = github;
       process.env.GITLAB_TOKEN = gitlab;
@@ -109,5 +144,12 @@ describe('createPlatformClient', () => {
     expect(() => createPlatformClient(bitbucket, { bitbucket_token: 'token' })).toThrow(
       'Bitbucket needs a username',
     );
+  });
+
+  it('creates an Azure DevOps client', () => {
+    const client = createPlatformClient(azureRef, { azure_devops_token: 'token' });
+
+    expect(client).toBeInstanceOf(AzureDevOpsClient);
+    expect(client.platform).toBe('azuredevops');
   });
 });

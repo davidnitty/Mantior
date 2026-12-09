@@ -7,6 +7,8 @@ export interface PlatformHttpOptions {
   baseUrl: string;
   /** The access token sent as a PRIVATE-TOKEN header. */
   token?: string;
+  /** The access token sent as an Authorization: Bearer header. */
+  bearerToken?: string;
   /** Basic authentication, for platforms that use a username and a password. */
   auth?: { username: string; password: string };
   /** How many times a transient failure is retried. */
@@ -43,7 +45,10 @@ export class PlatformHttpClient {
     this.http = axios.create({
       baseURL: options.baseUrl,
       timeout: 30_000,
-      headers: options.token ? { 'PRIVATE-TOKEN': options.token } : {},
+      headers: {
+        ...(options.bearerToken ? { Authorization: `Bearer ${options.bearerToken}` } : {}),
+        ...(options.token ? { 'PRIVATE-TOKEN': options.token } : {}),
+      },
       ...(options.auth ? { auth: options.auth } : {}),
     });
   }
