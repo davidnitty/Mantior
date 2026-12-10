@@ -119,6 +119,34 @@ describe('dashboard api', () => {
     expect(status).toBe(400);
   });
 
+  it('caps how many approval actions one approver may make', async () => {
+    const app = createApp();
+    const server = app.listen(0);
+    servers.push(server);
+    const { port } = server.address() as AddressInfo;
+    const url = `http://127.0.0.1:${port}/api/approvals/missing/approve`;
+
+    // The cap is per approver, so a distinct name keeps this test isolated
+    // from the other approval calls in this file.
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ approver: 'rate-limited-approver' }),
+      });
+      // The approval does not exist, so the request is refused - but it
+      // still counts against the approver's budget.
+      expect(response.status).toBe(400);
+    }
+
+    const blocked = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approver: 'rate-limited-approver' }),
+    });
+    expect(blocked.status).toBe(429);
+  });
+
   it('wants an approver before an approval can be granted', async () => {
     const { status } = await post('/api/approvals/does-not-exist/approve');
     expect(status).toBe(400);

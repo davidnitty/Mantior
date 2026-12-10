@@ -29,6 +29,8 @@ import { approvalManager, type ApprovalManager } from './safety/approvals';
 import { DryRunManager, type DryRunResult, type StateSnapshot } from './safety/dry-run';
 import { idempotencyManager, type IdempotencyManager } from './safety/idempotency';
 import { permissionManager, type PermissionManager } from './safety/permissions';
+import { DEFAULT_RATE_LIMITS, RateLimiter } from './safety/rate-limit';
+import { TimeoutManager } from './safety/timeouts';
 import { ASTWalker, type CallSite } from './scanner/ast-walker';
 import { RepoCloner } from './scanner/repo-cloner';
 import { MantiorDatabase, type AutonomyLog } from './state/database';
@@ -48,6 +50,10 @@ export interface OrchestratorDependencies {
   permissions?: PermissionManager;
   /** Replay protection; shared so a replayed run is recognised. */
   idempotency?: IdempotencyManager;
+  /** Per-operation timeouts; injected so a test can shorten them. */
+  timeouts?: TimeoutManager;
+  /** Per-scope rate limiting for the actions a run performs. */
+  rateLimiter?: RateLimiter;
 }
 
 export interface OrchestratorOptions {
@@ -207,6 +213,8 @@ export class Orchestrator {
   private readonly permissions: PermissionManager;
   private readonly idempotency: IdempotencyManager;
   private readonly dryRunManager: DryRunManager;
+  private readonly timeouts: TimeoutManager;
+  private readonly rateLimiter: RateLimiter;
 
   constructor(slackWebhook?: string, deps: OrchestratorDependencies = {}) {
     this.notifier = new Notifier(slackWebhook);
@@ -216,6 +224,9 @@ export class Orchestrator {
     this.permissions = deps.permissions ?? permissionManager;
     this.idempotency = deps.idempotency ?? idempotencyManager;
     this.dryRunManager = new DryRunManager(new AuditLogger(this.db));
+    // Nothing in a run hangs forever, and no repository is flooded with PRs.
+    this.timeouts = deps.timeouts ?? new TimeoutManager({}, new AuditLogger(this.db));
+    this.rateLimiter = deps.rateLimiter ?? new RateLimiter(new AuditLogger(this.db));
   }
 
   async run(configPath: string, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {
@@ -538,13 +549,28 @@ export class Orchestrator {
 
     for (const consumer of state.consumers) {
       try {
-        consumer.dir = await this.cloner.clone(consumer.repo, consumer.branch);
+        const dir = await this.timeouts.execute(
+          () => this.cloner.clone(consumer.repo, consumer.branch),
+          {
+            action: 'git_clone',
+            component: 'repo_cloner',
+            operationId: `clone-${consumer.repo}`,
+          },
+        );
+        consumer.dir = dir;
         logger.info({ repo: consumer.repo }, 'Cloned consumer repository');
 
-        consumer.callSites =
-          state.config.api.protocol === 'graphql'
-            ? await this.graphqlScanner.findCallSites(consumer.dir, state.changes)
-            : await this.walker.findCallSites(consumer.dir, state.changes, consumer.language);
+        consumer.callSites = await this.timeouts.execute(
+          () =>
+            state.config.api.protocol === 'graphql'
+              ? this.graphqlScanner.findCallSites(dir, state.changes)
+              : this.walker.findCallSites(dir, state.changes, consumer.language),
+          {
+            action: 'consumer_scan',
+            component: 'scanner',
+            operationId: `scan-${consumer.repo}`,
+          },
+        );
 
         located += consumer.callSites.length;
         logger.info(
@@ -589,11 +615,19 @@ export class Orchestrator {
       });
 
       const applyFixes = async (): Promise<ConsumerFix> => {
-        const outcome = await deps.fixer.applyFixes(
-          consumer.callSites,
-          state.config,
-          changesToFix,
-          state.schemaProvider,
+        const outcome = await this.timeouts.execute(
+          () =>
+            deps.fixer.applyFixes(
+              consumer.callSites,
+              state.config,
+              changesToFix,
+              state.schemaProvider,
+            ),
+          {
+            action: 'consumer_fix',
+            component: 'fixer',
+            operationId: `fix-${consumer.repo}`,
+          },
         );
 
         const fixedFiles: Record<string, string> = {};
@@ -799,7 +833,14 @@ export class Orchestrator {
       if (Object.keys(consumer.fixedFiles).length === 0) {
         continue;
       }
-      consumer.validationResults = await this.runValidation(consumer.dir, state.config);
+      consumer.validationResults = await this.timeouts.execute(
+        () => this.runValidation(consumer.dir as string, state.config),
+        {
+          action: 'consumer_validation',
+          component: 'validation',
+          operationId: `validate-${consumer.repo}`,
+        },
+      );
     }
   }
 
@@ -815,6 +856,22 @@ export class Orchestrator {
         continue;
       }
       if (Object.keys(consumer.fixedFiles).length === 0) {
+        continue;
+      }
+
+      // A repository is not flooded with pull requests: the cap is per
+      // repository, so a runaway run cannot spam a consumer's backlog.
+      const limit = this.rateLimiter.allow({
+        key: consumer.repo,
+        action: 'pr_create',
+        limit: DEFAULT_RATE_LIMITS.githubPr,
+      });
+      if (!limit.allowed) {
+        logger.warn(
+          { repo: consumer.repo, resetIn: limit.resetIn },
+          'PR creation rate limit reached for this repository',
+        );
+        consumer.error = 'PR creation skipped: rate limit reached for this repository';
         continue;
       }
 
@@ -851,19 +908,27 @@ export class Orchestrator {
           },
         );
 
-        const result: PROpeningResult = await deps.opener.createPR(
-          consumer.dir,
-          consumer.repo,
-          consumer.branch,
-          consumer.fixedFiles,
-          state.changes,
+        const result: PROpeningResult = await this.timeouts.execute(
+          () =>
+            deps.opener.createPR(
+              consumer.dir as string,
+              consumer.repo,
+              consumer.branch,
+              consumer.fixedFiles,
+              state.changes,
+              {
+                platform: consumer.platform,
+                labels: state.config.rules.pr_labels,
+                reviewers: state.config.rules.default_reviewer
+                  ? [state.config.rules.default_reviewer]
+                  : undefined,
+                prBody,
+              },
+            ),
           {
-            platform: consumer.platform,
-            labels: state.config.rules.pr_labels,
-            reviewers: state.config.rules.default_reviewer
-              ? [state.config.rules.default_reviewer]
-              : undefined,
-            prBody,
+            action: 'consumer_pr',
+            component: 'pr_opener',
+            operationId: `pr-${consumer.repo}`,
           },
         );
 
