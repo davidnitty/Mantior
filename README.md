@@ -179,6 +179,8 @@ mappings:
 - GitHub webhooks are **HMAC-SHA256 verified** (constant-time) — fail-closed in production (`GITHUB_WEBHOOK_SECRET`).
 - GitHub App permissions are least-privilege: `contents: read` + `pull_requests: write`.
 - **No consumer source code is stored** — clones are ephemeral temp dirs, cleaned up after each run.
+- **Nothing hangs forever** — every consumer operation runs under a timeout, and a timeout fails that consumer loudly instead of stalling the run.
+- **Nothing floods a consumer** — the pull requests one repository may receive, and the approval actions one approver may make, are capped.
 - Scans/products never auto-merge; every PR is reviewable and reversible.
 
 ## Development

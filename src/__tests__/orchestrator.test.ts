@@ -11,6 +11,8 @@ import { workflowEngine } from '../orchestration/workflow';
 import { Orchestrator } from '../orchestrator';
 import { ApprovalManager } from '../safety/approvals';
 import { IdempotencyManager } from '../safety/idempotency';
+import { DEFAULT_RATE_LIMITS, RateLimiter } from '../safety/rate-limit';
+import { TimeoutManager } from '../safety/timeouts';
 import { MantiorDatabase } from '../state/database';
 
 const CONSUMER_SOURCE = [
@@ -77,6 +79,8 @@ describe('Orchestrator wired pipeline', () => {
   let dbPath: string;
   let consumerRepo: string;
   let configPath: string;
+  let specV1: string;
+  let specV2: string;
 
   beforeEach(() => {
     testDir = mkdtempSync(join(tmpdir(), 'mantior-orchestrator-'));
@@ -98,8 +102,8 @@ describe('Orchestrator wired pipeline', () => {
       'initial commit',
     ]);
 
-    const specV1 = join(testDir, 'payment-api-v1.yaml');
-    const specV2 = join(testDir, 'payment-api-v2.yaml');
+    specV1 = join(testDir, 'payment-api-v1.yaml');
+    specV2 = join(testDir, 'payment-api-v2.yaml');
     writeFileSync(specV1, SPEC_V1);
     writeFileSync(specV2, SPEC_V2);
 
@@ -221,6 +225,78 @@ describe('Orchestrator wired pipeline', () => {
     expect(hits).toHaveLength(1);
   });
 
+  it('fails a consumer whose scan hangs instead of hanging the run', async () => {
+    const db = MantiorDatabase.getInstance(dbPath);
+    const audit = new AuditLogger(db);
+    const orchestrator = new Orchestrator(undefined, {
+      db,
+      autonomy: new AutonomyManager(AutonomyLevel.EXECUTE_WITH_APPROVAL, db),
+      approvals: new ApprovalManager(audit),
+      // A scan that cannot finish in a millisecond is a scan that hangs.
+      timeouts: new TimeoutManager({ byComponent: { scanner: 1 } }, audit),
+    });
+
+    const result = await orchestrator.run(configPath, { dryRun: true });
+
+    // The consumer is failed loudly, and the run still finishes.
+    expect(result.errorsCount).toBe(1);
+    const errors = db.getErrorsForScan(db.getLatestScan()?.id as number);
+    expect(errors[0]?.message).toContain('timed out');
+    // The timeout is audited, so it stays visible after the fact.
+    expect(audit.search({ action: 'timeout_occurred' }).length).toBeGreaterThan(0);
+  });
+
+  it('does not open more pull requests than the rate limit allows', async () => {
+    const db = MantiorDatabase.getInstance(dbPath);
+    const audit = new AuditLogger(db);
+    const rateLimiter = new RateLimiter(audit);
+    // The budget for this repository is already spent.
+    for (let attempt = 0; attempt < DEFAULT_RATE_LIMITS.githubPr.maxRequests; attempt++) {
+      rateLimiter.allow({
+        key: posix(consumerRepo),
+        action: 'pr_create',
+        limit: DEFAULT_RATE_LIMITS.githubPr,
+      });
+    }
+
+    const autoPrConfig = join(testDir, 'mantior-auto-pr.yaml');
+    writeFileSync(
+      autoPrConfig,
+      [
+        'api:',
+        '  name: "Payment API"',
+        `  spec: "${posix(specV2)}"`,
+        `  reference_url: "${posix(specV1)}"`,
+        'consumers:',
+        `  - repo: "${posix(consumerRepo)}"`,
+        '    branch: "main"',
+        '    language: "typescript"',
+        'rules:',
+        '  auto_pr: true',
+        '  pr_labels: ["mantior-test"]',
+        'mappings:',
+        '  - old_path: "response.amount"',
+        '    new_path: "response.amount_cents"',
+        'validation:',
+        '  enabled: false',
+        '',
+      ].join('\n'),
+    );
+
+    const orchestrator = new Orchestrator(undefined, {
+      db,
+      autonomy: new AutonomyManager(AutonomyLevel.EXECUTE_WITH_APPROVAL, db),
+      approvals: new ApprovalManager(audit),
+      rateLimiter,
+    });
+
+    const result = await orchestrator.run(autoPrConfig);
+
+    // The pull request is skipped - loudly, not silently.
+    expect(result.prsOpened).toBe(0);
+    const errors = db.getErrorsForScan(db.getLatestScan()?.id as number);
+    expect(errors[0]?.message).toContain('rate limit');
+  });
   it('records a failed scan when the config is missing', async () => {
     const { orchestrator, db } = buildOrchestrator(AutonomyLevel.EXECUTE_WITH_APPROVAL);
 

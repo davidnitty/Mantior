@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `security.azure_devops_token` (or `AZURE_DEVOPS_TOKEN`), and
   `security.azure_devops_base_url` for an Azure DevOps Server install.
 - `consumers[].platform: azuredevops` for a host Mantior cannot recognise.
+- **Per-operation timeouts** - `src/safety/timeouts.ts` now runs the pipeline.
+  Cloning a consumer, locating its call sites, fixing it, validating it and opening
+  its pull request each run under a timeout. A timeout fails the consumer loudly and
+  is audited; nothing hangs forever.
+- **Per-scope rate limits** - `src/safety/rate-limit.ts` caps the pull requests one
+  repository may receive, and the dashboard caps the approval actions one approver
+  may make (the answer is 429, not silence).
 
 ### Changed
 
@@ -24,6 +31,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   authenticates a personal access token.
 - `RepoRef` carries the organization a repository lives in, which the platforms
   scoped to one need.
+
+### Removed
+
+- The duplicate `src/safety/cost-control.ts`. The running cost controller is
+  `src/cost-control.ts`; the idle twin only exported a second class with the same
+  name.
+
+### Fixed
+
+- **A renamed property was reported as removed *and* renamed.** The fixer saw the
+  removal first, scored the change as a removal, and asked a human for work the
+  deterministic rule engine could do. A rename is now reported once, so the mapping
+  in `mantior.yaml` is applied.
+- **The dashboard never parsed a JSON body**, so `POST /api/approvals/:id/approve`
+  could never see an approver and always answered 400 - an approval could not be
+  granted at all.
+- **A failed clone left its temp directory behind.**
+
 ## [1.2.0] - 2026-12-09
 
 ### Added

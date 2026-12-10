@@ -52,6 +52,12 @@ describe('DiffEngine', () => {
           severity: 'breaking',
         }),
       );
+
+      // A renamed property was not removed: reporting both would count the
+      // change twice and make the fixer treat the rename as a removal.
+      expect(changes).not.toContainEqual(
+        expect.objectContaining({ type: 'property_removed', property: 'amount' }),
+      );
     });
 
     it('detects type changes', async () => {

@@ -157,22 +157,15 @@ export class DiffEngine {
     const oldProps = Object.keys(asRecord(oldSchema.properties));
     const newProps = Object.keys(asRecord(newSchema.properties));
 
-    // 3a. Removed properties
     const removed = difference(oldProps, newProps);
-    for (const prop of removed) {
-      changes.push({
-        type: 'property_removed',
-        severity: 'breaking',
-        schema: schemaName,
-        property: prop,
-        oldValue: prop,
-        message: `Property "${prop}" removed from schema "${schemaName}".`,
-        confidence: 100,
-      });
-    }
-
-    // 3b. Renames: exactly one removed + one added with similar names
     const added = difference(newProps, oldProps);
+
+    // 3a. Renames: exactly one removed + one added with similar names.
+    // A renamed property was not removed, it moved - so the rename REPLACES
+    // the removal. Reporting both double-counted the change, and the fixer
+    // saw the removal first, which turned a mechanical rename into work a
+    // human had to do by hand.
+    let renamedFrom: string | undefined;
     if (removed.length === 1 && added.length === 1) {
       const oldProp = removed[0] ?? '';
       const newProp = added[0] ?? '';
@@ -180,6 +173,7 @@ export class DiffEngine {
       // Affix renames (amount → amount_cents) are common and deterministic.
       const containsRename = oldProp.includes(newProp) || newProp.includes(oldProp);
       if (similarity > 0.6 || containsRename) {
+        renamedFrom = oldProp;
         changes.push({
           type: 'property_renamed',
           severity: 'breaking',
@@ -192,6 +186,22 @@ export class DiffEngine {
           confidence: Math.round(similarity * 100),
         });
       }
+    }
+
+    // 3b. Removed properties - except the one that was only renamed.
+    for (const prop of removed) {
+      if (prop === renamedFrom) {
+        continue;
+      }
+      changes.push({
+        type: 'property_removed',
+        severity: 'breaking',
+        schema: schemaName,
+        property: prop,
+        oldValue: prop,
+        message: `Property "${prop}" removed from schema "${schemaName}".`,
+        confidence: 100,
+      });
     }
 
     const sharedProps = intersection(oldProps, newProps);

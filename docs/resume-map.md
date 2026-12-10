@@ -1,6 +1,6 @@
 # Mantior — Resume Map
 
-**Written:** 2026-12-04 · **Updated:** 2026-12-08 · **Covers:** the wiring pass (21 upstream commits + this work)
+**Written:** 2026-12-04 · **Updated:** 2026-12-10 · **Covers:** the wiring pass (21 upstream commits + this work)
 
 This document exists because the codebase had **two layers that were never joined**. Reading
 the source top-to-bottom felt confusing precisely because a large amount of finished,
@@ -131,10 +131,7 @@ These remain unwired. They are real, tested code, but nothing calls them.
 
 | Module | Why it is still idle |
 | :--- | :--- |
-| `src/safety/timeouts.ts` | per-operation timeouts (the workflow engine has its own) |
-| `src/safety/rate-limit.ts` | per-scope rate limiting (the LLM path has its own) |
-| `src/safety/audit.ts` | safety-specific audit entries |
-| `src/safety/cost-control.ts` | **duplicate** of `src/cost-control.ts` — see below |
+| `src/safety/audit.ts` | safety-specific audit entries; the safety modules write to the plain audit trail instead |
 | `src/knowledge/runbooks.ts` | incident procedures; automated steps are placeholders |
 | `src/validation/report.ts` | report rendering; nothing consumes it yet |
 | `src/monitoring/metrics.ts` | 8 metrics on the shared registry; only `activeWorkflows` and `workflowDuration` have producers |
@@ -153,6 +150,8 @@ the pipeline:
 | `src/safety/idempotency.ts` | the per-consumer loop: the same consumer, branch, target API and change set is fixed once, and a replay reuses the cached fix |
 | `src/safety/dry-run.ts` | `--dry-run` is a real simulation: the fix is produced, the before/after state is captured, the consumer's own pipeline runs against it, and the run reports what would have changed |
 | `src/safety/rollback.ts` | `mantior rollback`: the compensation plans that undo the migration PRs Mantior opened — and the undo hook that unwinds a partially applied rollback |
+| `src/safety/timeouts.ts` | every consumer operation — the clone, the call-site scan, the fix, the validation and the pull request — runs under a timeout; a timeout fails the consumer and is audited |
+| `src/safety/rate-limit.ts` | the pull requests one repository may receive, and the approval actions one approver may make |
 
 Two bugs fell out of the wiring:
 
@@ -167,7 +166,7 @@ Two bugs fell out of the wiring:
 
 | Concern | Running | Idle duplicate | Verdict |
 | :--- | :--- | :--- | :--- |
-| Cost control | `src/cost-control.ts` (SQLite-backed, **used**) | `src/safety/cost-control.ts` — also exports a class named `CostController` | delete the idle one |
+| Cost control | `src/cost-control.ts` (SQLite-backed, **used**) | — | resolved: the idle twin was deleted |
 | Metrics | `src/metrics.ts` — **one registry** behind `/metrics` and `/api/metrics` | — | resolved: merged into a single registry |
 | Diff | `src/diff/engine.ts` (**used**) | `src/knowledge/specs.ts` `compareSpecs` (endpoints only) | keep the engine |
 | Tests | `src/validation/runner.ts` (sandboxed, **used**) | — | resolved: the unsandboxed twin was deleted |

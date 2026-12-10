@@ -6,9 +6,20 @@ import { metrics } from '../monitoring/metrics';
 import { workflowEngine } from '../orchestration/workflow';
 import { PolicyEngine } from '../policy/engine';
 import { approvalManager } from '../safety/approvals';
+import { DEFAULT_RATE_LIMITS, RateLimiter } from '../safety/rate-limit';
 import { MantiorDatabase } from '../state/database';
 
 const router = express.Router();
+
+// The dashboard's own routes read a JSON body (an approver, a step id), so
+// the router parses it. Without this every approval request looked empty.
+router.use(express.json());
+
+/**
+ * Approval actions are capped per approver: a runaway client cannot approve
+ * or reject the whole queue in one burst.
+ */
+const approvalRateLimiter = new RateLimiter();
 
 function queryString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
@@ -201,6 +212,10 @@ router.post('/approvals/:id/approve', (req, res) => {
     res.status(400).json({ error: 'approver is required' });
     return;
   }
+  if (!allowApprovalAction(approver)) {
+    res.status(429).json({ error: 'Too many approval actions; try again shortly' });
+    return;
+  }
   try {
     approvalManager.approve(req.params.id, approver, comment);
     res.json({ success: true });
@@ -215,6 +230,10 @@ router.post('/approvals/:id/reject', (req, res) => {
   const reason = typeof body?.reason === 'string' ? body.reason : undefined;
   if (!approver || !reason) {
     res.status(400).json({ error: 'approver and reason are required' });
+    return;
+  }
+  if (!allowApprovalAction(approver)) {
+    res.status(429).json({ error: 'Too many approval actions; try again shortly' });
     return;
   }
   try {
@@ -239,6 +258,16 @@ router.get('/autonomy', (req, res) => {
 });
 
 export { router, metrics };
+
+/** Whether this approver may act again right now. */
+function allowApprovalAction(approver: string): boolean {
+  const limit = approvalRateLimiter.allow({
+    key: approver,
+    action: 'approval',
+    limit: DEFAULT_RATE_LIMITS.api,
+  });
+  return limit.allowed;
+}
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

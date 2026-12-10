@@ -24,6 +24,10 @@ export const DEFAULT_TIMEOUT_CONFIG: TimeoutConfig = {
     git_clone: 300_000,
     scan: 600_000,
     pr_create: 30_000,
+    consumer_scan: 600_000,
+    consumer_fix: 300_000,
+    consumer_validation: 900_000,
+    consumer_pr: 300_000,
   },
   byComponent: {
     diff_engine: 30_000,

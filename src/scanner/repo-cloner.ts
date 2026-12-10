@@ -22,7 +22,13 @@ export class RepoCloner {
     if (branch) {
       options.push('--branch', branch);
     }
-    await this.git.clone(repoUrl, dir, options);
+    try {
+      await this.git.clone(repoUrl, dir, options);
+    } catch (error) {
+      // A failed clone must not leave its temp directory behind.
+      await this.cleanup(dir);
+      throw error;
+    }
     return dir;
   }
 
