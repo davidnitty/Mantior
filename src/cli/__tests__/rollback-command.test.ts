@@ -4,7 +4,6 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import type {
   OpenPullRequestInput,
   OpenedPullRequest,
@@ -12,6 +11,7 @@ import type {
   PullRequestInfo,
   RepoRef,
 } from '../../platforms/platform';
+import { SafetyAuditLogger } from '../../safety/audit';
 import { RollbackManager } from '../../safety/rollback';
 import { MantiorDatabase } from '../../state/database';
 import { rollbackCommand } from '../rollback-command';
@@ -100,7 +100,7 @@ describe('rollbackCommand', () => {
   beforeEach(() => {
     testDir = mkdtempSync(join(tmpdir(), 'mantior-rollback-cli-'));
     db = MantiorDatabase.getInstance(join(testDir, 'test.db'));
-    manager = new RollbackManager(new AuditLogger(db));
+    manager = new RollbackManager(new SafetyAuditLogger(db));
     scanId = seedScan();
 
     getPullRequest.mockResolvedValue(pullInfo());

@@ -1,5 +1,6 @@
-import { AuditLogger } from '../audit/logger';
 import { logger } from '../logger';
+
+import { SafetyAuditLogger } from './audit';
 
 export interface RollbackPlan {
   id: string;
@@ -25,9 +26,9 @@ export interface RollbackStep {
  */
 export class RollbackManager {
   private readonly plans = new Map<string, RollbackPlan>();
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
 
-  constructor(audit = new AuditLogger()) {
+  constructor(audit = new SafetyAuditLogger()) {
     this.audit = audit;
   }
 

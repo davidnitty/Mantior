@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { IdempotencyManager } from '../idempotency';
 
 describe('IdempotencyManager', () => {
@@ -24,7 +24,7 @@ describe('IdempotencyManager', () => {
   });
 
   const idem = (): IdempotencyManager =>
-    new IdempotencyManager(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new IdempotencyManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   it('generates stable keys for the same operation + params', () => {
     const m = idem();

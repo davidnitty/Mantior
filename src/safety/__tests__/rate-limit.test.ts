@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { RateLimiter } from '../rate-limit';
 
 describe('RateLimiter', () => {
@@ -23,7 +23,7 @@ describe('RateLimiter', () => {
   });
 
   const limiter = (): RateLimiter =>
-    new RateLimiter(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new RateLimiter(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   it('allows up to the limit then blocks', () => {
     const rl = limiter();
@@ -84,7 +84,7 @@ describe('RateLimiter', () => {
     rl.allow(ctx);
     rl.allow(ctx);
 
-    const hits = new AuditLogger(MantiorDatabase.getInstance(dbPath)).search({
+    const hits = new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)).search({
       action: 'rate_limit_exceeded',
     });
     expect(hits).toHaveLength(1);

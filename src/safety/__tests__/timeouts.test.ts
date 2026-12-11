@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { TimeoutManager } from '../timeouts';
 
 describe('TimeoutManager', () => {
@@ -23,7 +23,7 @@ describe('TimeoutManager', () => {
   });
 
   const manager = (config = {}): TimeoutManager =>
-    new TimeoutManager(config, new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new TimeoutManager(config, new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   it('resolves with the function result', async () => {
     const result = await manager().execute(async () => 'ok', {

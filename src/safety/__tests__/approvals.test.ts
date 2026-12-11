@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
 import { type ApprovalContext, ApprovalManager } from '../approvals';
+import { SafetyAuditLogger } from '../audit';
 
 describe('ApprovalManager', () => {
   let testDir: string;
@@ -23,7 +23,7 @@ describe('ApprovalManager', () => {
   });
 
   const manager = (): ApprovalManager =>
-    new ApprovalManager(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new ApprovalManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   const context = (overrides: Partial<ApprovalContext> = {}): ApprovalContext => ({
     action: 'deploy',

@@ -1,5 +1,6 @@
 import type { BreakingChange } from '../diff/engine';
 import type { TestFixResult } from '../fixer/test-fixture-fixer';
+import { formatValidationReport, summarizeValidation } from '../validation/report';
 import type { ValidationStepResult } from '../validation/runner';
 
 export interface PRBodyOptions {
@@ -7,6 +8,8 @@ export interface PRBodyOptions {
   manualReview?: Array<{ change: BreakingChange; reason: string }>;
   /** Autonomy level the run executed under. */
   autonomyLevel?: number;
+  /** Steps of the breaking-change runbook that still need a human. */
+  checklist?: string[];
 }
 
 /**
@@ -51,6 +54,20 @@ export function generatePRBody(
     lines.push('');
   }
 
+  // 1c. The operator checklist — the manual steps of the response runbook.
+  const checklist = options.checklist ?? [];
+  if (checklist.length > 0) {
+    lines.push('## 📋 Operator Checklist', '');
+    lines.push(
+      'Mantior ran its breaking-change response procedure. These steps are still waiting on a human:',
+      '',
+    );
+    for (const item of checklist) {
+      lines.push(`- [ ] ${item}`);
+    }
+    lines.push('');
+  }
+
   // 2. Fixes Applied
   lines.push('## 🛠 Fixes Applied', '');
   lines.push(`Mantior applied **${fixesApplied.length}** automated fixes across this repository.`);
@@ -83,24 +100,20 @@ export function generatePRBody(
   }
 
   // 3. Validation Results (The Trust Builder) — only when validation ran.
+  //    The table itself comes from the validation report, so the pull request
+  //    and the standalone report can never disagree.
   if (validationResults.length > 0) {
-    lines.push('## 🧪 Validation Sandbox Results', '');
     lines.push(
-      'Mantior cloned this repository into an isolated, network-restricted sandbox and executed your build/test pipeline to verify the migration.',
+      formatValidationReport(validationResults, {
+        heading: '## 🧪 Validation Sandbox Results',
+        intro:
+          'Mantior cloned this repository into an isolated, network-restricted sandbox and executed your build/test pipeline to verify the migration.',
+      }),
       '',
     );
-    lines.push('| Step | Status | Details | Duration |');
-    lines.push('|---|---|---|---|');
-    for (const res of validationResults) {
-      lines.push(
-        `| **${escapeCell(res.name)}** | ${statusCell(res)} | ${detailsCell(res)} | ${durationCell(res)} |`,
-      );
-    }
-    lines.push('');
 
     // 4. Overall Verdict — required steps must pass; optional failures are warnings.
-    const allRequiredPassed = validationResults.every(res => res.success || !res.required);
-    if (allRequiredPassed) {
+    if (summarizeValidation(validationResults).allPassed) {
       lines.push('### ✅ Overall Verdict: SAFE TO MERGE', '');
       lines.push(
         'All required validation steps passed. The API migration is syntactically and functionally verified.',
@@ -146,31 +159,6 @@ function describeChange(change: BreakingChange): string {
     return `\`${change.oldValue}\` → \`${change.newValue}\``;
   }
   return change.message;
-}
-
-function statusCell(res: ValidationStepResult): string {
-  if (res.success) {
-    return '✅ Pass';
-  }
-  return res.required ? '❌ Fail' : '⚠️ Warn';
-}
-
-function detailsCell(res: ValidationStepResult): string {
-  const tr = res.testResults;
-  if (tr) {
-    if (tr.failed > 0) {
-      return `**${tr.failed} failed**, ${tr.passed} passed (out of ${tr.total})`;
-    }
-    return `**${tr.passed}/${tr.total} passed** (${tr.framework})`;
-  }
-  if (!res.success && res.error) {
-    return `\`Exit code: ${res.exitCode}\``;
-  }
-  return 'Completed';
-}
-
-function durationCell(res: ValidationStepResult): string {
-  return `${(res.durationMs / 1000).toFixed(1)}s`;
 }
 
 function escapeCell(value: string): string {

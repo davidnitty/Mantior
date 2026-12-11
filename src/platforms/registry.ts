@@ -3,6 +3,7 @@ import { BitbucketClient } from './bitbucket-client';
 import { detectPlatform, type PlatformHints } from './detect';
 import { GitHubClient } from './github-client';
 import { GitLabClient } from './gitlab-client';
+import { instrumentPlatformClient } from './metrics';
 import type { PlatformClient, PlatformKind, RepoRef } from './platform';
 
 /** The credentials a platform run may use. */
@@ -87,6 +88,11 @@ export function createPlatformClient(
   ref: RepoRef,
   security: PlatformCredentialSources,
 ): PlatformClient {
+  return instrumentPlatformClient(buildPlatformClient(ref, security), ref.platform);
+}
+
+/** The client that speaks to a repository's platform, before instrumentation. */
+function buildPlatformClient(ref: RepoRef, security: PlatformCredentialSources): PlatformClient {
   const platform: string = ref.platform;
   const token = resolveToken(ref.platform, security);
   if (token === '') {

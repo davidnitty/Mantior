@@ -1,5 +1,6 @@
-import { AuditLogger } from '../audit/logger';
 import { logger } from '../logger';
+
+import { SafetyAuditLogger } from './audit';
 
 export interface TimeoutConfig {
   /** Default timeout in milliseconds */
@@ -51,10 +52,10 @@ export interface OperationContext {
  */
 export class TimeoutManager {
   private readonly config: TimeoutConfig;
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
   private readonly activeTimers = new Map<string, NodeJS.Timeout>();
 
-  constructor(config: Partial<TimeoutConfig> = {}, audit = new AuditLogger()) {
+  constructor(config: Partial<TimeoutConfig> = {}, audit = new SafetyAuditLogger()) {
     this.config = { ...DEFAULT_TIMEOUT_CONFIG, ...config };
     this.audit = audit;
   }

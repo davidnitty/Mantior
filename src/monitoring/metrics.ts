@@ -16,7 +16,7 @@ export const metrics = {
   apiCalls: new client.Counter({
     name: 'mantior_api_calls_total',
     help: 'Total API calls made by Mantior',
-    labelNames: ['connector', 'method', 'status'],
+    labelNames: ['connector', 'method'],
     registers: [register],
   }),
 

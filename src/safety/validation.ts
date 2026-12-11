@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AuditLogger } from '../audit/logger';
+import { SafetyAuditLogger } from './audit';
 
 export interface ValidationResult {
   valid: boolean;
@@ -15,9 +15,9 @@ export interface ValidationResult {
  */
 export class InputValidator {
   private readonly schemas = new Map<string, z.ZodTypeAny>();
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
 
-  constructor(audit = new AuditLogger()) {
+  constructor(audit = new SafetyAuditLogger()) {
     this.audit = audit;
     this.loadSchemas();
   }

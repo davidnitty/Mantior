@@ -1,5 +1,6 @@
-import { AuditLogger } from '../audit/logger';
 import { logger } from '../logger';
+
+import { SafetyAuditLogger } from './audit';
 
 export interface StateSnapshot {
   /** Optional: a snapshot of concrete files carries no timestamp. */
@@ -39,9 +40,9 @@ interface ChangeAnalysis {
  * deterministic systems execute — this is the "plans" side of the fence.
  */
 export class DryRunManager {
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
 
-  constructor(audit = new AuditLogger()) {
+  constructor(audit = new SafetyAuditLogger()) {
     this.audit = audit;
   }
 

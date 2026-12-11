@@ -58,7 +58,7 @@ describe('generatePRBody', () => {
       [passing({ name: 'Type Check' }), passing({ name: 'Run Tests' })],
     );
 
-    expect(body).toContain('| **Type Check** | ✅ Pass | Completed |');
+    expect(body).toContain('| Type Check | ✅ | 1.2s | — | — |');
     expect(body).toContain('### ✅ Overall Verdict: SAFE TO MERGE');
     expect(body).not.toContain('View Error Logs');
   });
@@ -78,7 +78,7 @@ describe('generatePRBody', () => {
       ],
     );
 
-    expect(body).toContain('| **Run Tests** | ❌ Fail | `Exit code: 1` |');
+    expect(body).toContain('| Run Tests | ❌ | 1.2s | — | build error |');
     expect(body).toContain('### ⚠️ Overall Verdict: MANUAL REVIEW REQUIRED');
     expect(body).toContain('<summary>📋 View Error Logs</summary>');
     expect(body).toContain('build error');
@@ -104,7 +104,7 @@ describe('generatePRBody', () => {
       ],
     );
 
-    expect(body).toContain('**1 failed**, 47 passed (out of 48)');
+    expect(body).toContain('47 passed · 1 failed · 0 skipped (48 total)');
   });
 
   it('marks optional failures as warnings and still says SAFE TO MERGE', () => {
@@ -117,7 +117,7 @@ describe('generatePRBody', () => {
       ],
     );
 
-    expect(body).toContain('| **Install** | ⚠️ Warn |');
+    expect(body).toContain('| Install | ⚠️ | 1.2s | — | registry down |');
     expect(body).toContain('### ✅ Overall Verdict: SAFE TO MERGE');
   });
 

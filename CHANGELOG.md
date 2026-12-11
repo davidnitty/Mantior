@@ -31,6 +31,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   authenticates a personal access token.
 - `RepoRef` carries the organization a repository lives in, which the platforms
   scoped to one need.
+- **Typed safety audit vocabulary** - `src/safety/audit.ts` is now an `AuditLogger`
+  whose `action` is checked against the closed `SafetyAction` union at compile time.
+  A misspelled action is a TypeScript error, not a silently unsearchable entry in the
+  audit trail. Every safety module writes through it, so the trail has one vocabulary.
+- **A unified validation report** - `src/validation/report.ts` is the only renderer
+  of validation results. `src/github/pr-body-generator.ts` calls it, so a reviewer
+  and a standalone report can never disagree about the table.
+- **Agent decisions land in metrics** - every gate decision increments
+  `mantior_agent_actions_total{action,level,outcome}`, observes the confidence in
+  `mantior_agent_confidence`, and counts manual interventions by reason
+  (`policy_denied`, `not_automatable`, `low_confidence`, `approval_required`,
+  `autonomy_capped`) on `mantior_manual_interventions_total`. The autonomy dial itself
+  is exposed on `mantior_autonomy_level`.
+- **Platform HTTP instrumentation** - every call a `PlatformClient` makes is counted
+  on `mantior_api_calls_total{connector,method}` and timed on
+  `mantior_api_call_duration_seconds{connector,method}` by `instrumentPlatformClient`
+  in `src/platforms/metrics.ts`. GitHub, GitLab, Bitbucket and Azure DevOps are all
+  measured at the seam, so the labels are honest.
+- **Runbook checklist on every PR** - the breaking-change runbook runs at the diff
+  step; the manual steps become a checklist on the pull request, so the reviewer sees
+  what is still expected of them.
 
 ### Removed
 

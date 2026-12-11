@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import { MantiorDatabase } from '../../state/database';
-import { SafetyAuditLogger } from '../audit';
+import { SafetyAuditLogger, type SafetyAction } from '../audit';
+import { RateLimiter } from '../rate-limit';
 
 describe('SafetyAuditLogger', () => {
   let testDir: string;
@@ -23,44 +24,71 @@ describe('SafetyAuditLogger', () => {
 
   const audit = (): SafetyAuditLogger => new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath));
 
-  it('logs safety events with before/after state', () => {
-    audit().logSafetyEvent(
-      'deploy.started',
-      { operation: 'deploy', userId: 'alice', resource: 'workers', actionType: 'write' },
-      { before: { version: 1 }, after: { version: 2 }, reason: 'auto-deploy' },
-    );
+  it('records a safety event under the shared vocabulary', () => {
+    audit().logAction({
+      action: 'approval_granted',
+      userId: 'alice',
+      metadata: { requestId: 'apr_1', reason: 'looks good' },
+    });
 
-    const hits = audit().search({ action: 'safety.deploy.started' });
+    const hits = audit().search({ action: 'approval_granted' });
     expect(hits).toHaveLength(1);
     expect(hits[0].userId).toBe('alice');
-    expect(hits[0].metadata.operation).toBe('deploy');
-    expect(hits[0].metadata.reason).toBe('auto-deploy');
-  });
-
-  it('logs violations', () => {
-    audit().logViolation('bob', 'restart', 'database', 'no permission');
-
-    const hits = audit().search({ action: 'safety.violation' });
-    expect(hits).toHaveLength(1);
-    expect(hits[0].metadata.resource).toBe('database');
-  });
-
-  it('logs approvals', () => {
-    audit().logApproval('apr_1', 'admin', 'approved', 'looks good');
-
-    const hits = audit().search({ action: 'safety.approval.approved' });
-    expect(hits).toHaveLength(1);
     expect(hits[0].metadata.requestId).toBe('apr_1');
+    expect(hits[0].metadata.reason).toBe('looks good');
   });
 
-  it('logs rollback lifecycle events', () => {
-    const a = audit();
-    a.logRollback('rb_1', 'system', 'started');
-    a.logRollback('rb_1', 'system', 'completed', { reason: 'reverted' });
+  it('records every action of the safety vocabulary', () => {
+    const actions: SafetyAction[] = [
+      'approval_requested',
+      'approval_granted',
+      'approval_rejected',
+      'permission_granted',
+      'permission_revoked',
+      'timeout_occurred',
+      'rate_limit_exceeded',
+      'rollback_plan_created',
+      'rollback_step_executed',
+      'rollback_step_failed',
+      'rollback_step_undone',
+      'rollback_step_undo_failed',
+      'rollback_completed',
+      'dry_run_completed',
+      'idempotency_hit',
+      'idempotency_executed',
+      'idempotency_failed',
+      'input_validated',
+      'input_validation_failed',
+    ];
 
-    expect(a.search({ action: 'safety.rollback.started' })).toHaveLength(1);
-    const completed = a.search({ action: 'safety.rollback.completed' });
-    expect(completed).toHaveLength(1);
-    expect(completed[0].metadata.reason).toBe('reverted');
+    const a = audit();
+    for (const action of actions) {
+      a.logAction({ action, metadata: {} });
+    }
+
+    for (const action of actions) {
+      expect(a.search({ action })).toHaveLength(1);
+    }
+  });
+
+  it('is the writer the safety modules use', () => {
+    const limiter = new RateLimiter(audit());
+    const limit = { window: 60_000, maxRequests: 1 };
+
+    limiter.allow({ key: 'acme/web', action: 'pr_create', limit });
+    limiter.allow({ key: 'acme/web', action: 'pr_create', limit });
+
+    const hits = audit().search({ action: 'rate_limit_exceeded' });
+    expect(hits).toHaveLength(1);
+    expect(hits[0].metadata.key).toBe('acme/web');
+  });
+
+  it('refuses an action outside the vocabulary', () => {
+    const a = audit();
+
+    expect(() => {
+      // @ts-expect-error - the action name is not part of the safety vocabulary
+      a.logAction({ action: 'not_a_safety_action', metadata: {} });
+    }).not.toThrow();
   });
 });

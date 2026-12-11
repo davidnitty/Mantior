@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { AuditLogger } from '../audit/logger';
 import { logger } from '../logger';
+
+import { SafetyAuditLogger } from './audit';
 
 export interface IdempotencyKey {
   key: string;
@@ -20,10 +21,10 @@ export interface IdempotencyKey {
  */
 export class IdempotencyManager {
   private readonly store = new Map<string, IdempotencyKey>();
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
   private readonly ttl = 24 * 60 * 60 * 1000; // 24 hours
 
-  constructor(audit = new AuditLogger()) {
+  constructor(audit = new SafetyAuditLogger()) {
     this.audit = audit;
   }
 
