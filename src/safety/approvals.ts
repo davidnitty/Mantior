@@ -1,5 +1,6 @@
-import { AuditLogger } from '../audit/logger';
 import { logger } from '../logger';
+
+import { SafetyAuditLogger } from './audit';
 
 export interface ApprovalRule {
   id: string;
@@ -48,9 +49,9 @@ export interface Approval {
 export class ApprovalManager {
   private readonly rules: ApprovalRule[] = [];
   private readonly requests = new Map<string, ApprovalRequest>();
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
 
-  constructor(audit = new AuditLogger()) {
+  constructor(audit = new SafetyAuditLogger()) {
     this.audit = audit;
     this.loadDefaultRules();
   }

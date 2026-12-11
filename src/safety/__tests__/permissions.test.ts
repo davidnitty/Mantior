@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { PermissionManager } from '../permissions';
 
 describe('PermissionManager', () => {
@@ -23,7 +23,7 @@ describe('PermissionManager', () => {
   });
 
   const manager = (): PermissionManager =>
-    new PermissionManager(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new PermissionManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   it('loads the default permission set', () => {
     const names = manager()

@@ -23,15 +23,31 @@ export function summarizeValidation(steps: ValidationStepResult[]): ValidationSu
   };
 }
 
+/** How the validation report is presented. */
+export interface ValidationReportOptions {
+  /** The Markdown heading above the table. */
+  heading?: string;
+  /** A paragraph between the heading and the status line. */
+  intro?: string;
+}
+
 const STEP_HEADER = '| Step | Status | Duration | Tests | Details |';
 const STEP_DIVIDER = '|------|--------|----------|-------|---------|';
 
 /**
- * Format validation results into a Markdown table for the PR body.
+ * Format validation results into a Markdown table.
+ *
+ * This is the only renderer of validation results: the pull request body
+ * uses it too, so a reviewer sees the same table everywhere.
  */
-export function formatValidationReport(steps: ValidationStepResult[]): string {
+export function formatValidationReport(
+  steps: ValidationStepResult[],
+  options: ValidationReportOptions = {},
+): string {
+  const heading = options.heading ?? '## Validation';
+
   if (steps.length === 0) {
-    return '## Validation\n\n_No validation steps configured._';
+    return [heading, '', '_No validation steps configured._'].join('\n');
   }
 
   const summary = summarizeValidation(steps);
@@ -51,7 +67,8 @@ export function formatValidationReport(steps: ValidationStepResult[]): string {
   });
 
   return [
-    '## Validation',
+    heading,
+    ...(options.intro ? ['', options.intro] : []),
     '',
     `**Status:** ${status}`,
     '',

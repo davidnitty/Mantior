@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { z } from 'zod';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { InputValidator } from '../validation';
 
 describe('InputValidator', () => {
@@ -24,7 +24,7 @@ describe('InputValidator', () => {
   });
 
   const validator = (): InputValidator =>
-    new InputValidator(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new InputValidator(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   it('reports unknown schemas', () => {
     const result = validator().validate('no-such-schema', {});

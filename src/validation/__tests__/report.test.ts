@@ -34,6 +34,21 @@ describe('validation report', () => {
     expect(report).toContain('| Step | Status | Duration | Tests | Details |');
   });
 
+  it('uses a custom heading and intro when one is supplied', () => {
+    const report = formatValidationReport([step({ name: 'Build', durationMs: 1_000 })], {
+      heading: '## 🧪 Validation Sandbox Results',
+      intro: 'The sandbox ran your pipeline.',
+    });
+
+    expect(report).toContain('## 🧪 Validation Sandbox Results');
+    expect(report).toContain('The sandbox ran your pipeline.');
+  });
+
+  it('falls back to the default heading when none is supplied', () => {
+    const report = formatValidationReport([step({ name: 'Build' })]);
+    expect(report.startsWith('## Validation')).toBe(true);
+  });
+
   it('renders failures with the error detail and a ❌ summary', () => {
     const report = formatValidationReport([
       step({ name: 'Build', success: false, exitCode: 1, error: 'build error' }),

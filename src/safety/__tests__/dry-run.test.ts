@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { DryRunManager } from '../dry-run';
 
 describe('DryRunManager', () => {
@@ -23,7 +23,7 @@ describe('DryRunManager', () => {
   });
 
   const manager = (): DryRunManager =>
-    new DryRunManager(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new DryRunManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   const context = { workflowId: 'wf_test', initiator: 'test' };
 
@@ -82,7 +82,7 @@ describe('DryRunManager', () => {
   it('audits completed dry runs', async () => {
     await manager().simulate(async () => 1, 'audited op', context);
 
-    const hits = new AuditLogger(MantiorDatabase.getInstance(dbPath)).search({
+    const hits = new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)).search({
       action: 'dry_run_completed',
     });
     expect(hits).toHaveLength(1);

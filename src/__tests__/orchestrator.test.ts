@@ -10,6 +10,7 @@ import { AutonomyLevel, AutonomyManager } from '../autonomy/levels';
 import { workflowEngine } from '../orchestration/workflow';
 import { Orchestrator } from '../orchestrator';
 import { ApprovalManager } from '../safety/approvals';
+import { SafetyAuditLogger } from '../safety/audit';
 import { IdempotencyManager } from '../safety/idempotency';
 import { DEFAULT_RATE_LIMITS, RateLimiter } from '../safety/rate-limit';
 import { TimeoutManager } from '../safety/timeouts';
@@ -142,7 +143,7 @@ describe('Orchestrator wired pipeline', () => {
     const orchestrator = new Orchestrator(undefined, {
       db,
       autonomy: new AutonomyManager(level, db),
-      approvals: new ApprovalManager(new AuditLogger(db)),
+      approvals: new ApprovalManager(new SafetyAuditLogger(db)),
     });
     return { orchestrator, db };
   }
@@ -249,7 +250,7 @@ describe('Orchestrator wired pipeline', () => {
   it('does not open more pull requests than the rate limit allows', async () => {
     const db = MantiorDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
-    const rateLimiter = new RateLimiter(audit);
+    const rateLimiter = new RateLimiter(new SafetyAuditLogger(db));
     // The budget for this repository is already spent.
     for (let attempt = 0; attempt < DEFAULT_RATE_LIMITS.githubPr.maxRequests; attempt++) {
       rateLimiter.allow({

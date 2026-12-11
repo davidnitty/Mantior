@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { AuditLogger } from '../../audit/logger';
 import { MantiorDatabase } from '../../state/database';
+import { SafetyAuditLogger } from '../audit';
 import { RollbackManager } from '../rollback';
 
 describe('RollbackManager', () => {
@@ -23,7 +23,7 @@ describe('RollbackManager', () => {
   });
 
   const manager = (): RollbackManager =>
-    new RollbackManager(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new RollbackManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
 
   it('creates, lists and looks up plans', () => {
     const m = manager();

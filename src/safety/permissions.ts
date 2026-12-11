@@ -1,4 +1,4 @@
-import { AuditLogger } from '../audit/logger';
+import { SafetyAuditLogger } from './audit';
 
 export type EnvironmentName = 'development' | 'staging' | 'production';
 
@@ -48,9 +48,9 @@ export interface PermissionCheck {
  */
 export class PermissionManager {
   private readonly permissions = new Map<string, Permission>();
-  private readonly audit: AuditLogger;
+  private readonly audit: SafetyAuditLogger;
 
-  constructor(audit = new AuditLogger()) {
+  constructor(audit = new SafetyAuditLogger()) {
     this.audit = audit;
     this.loadDefaultPermissions();
   }

@@ -16,9 +16,11 @@ import { PRDeduplicator } from './github/pr-dedupe';
 import { PROpener, type PROpeningResult } from './github/pr-opener';
 import { GraphQLDiffEngine } from './graphql/diff';
 import { GraphQLClientScanner } from './graphql/scanner';
+import { RunbookRepository } from './knowledge/runbooks';
 import { SchemaContextProvider } from './knowledge/schema-context';
 import { logger } from './logger';
 import { errorsTotal, scansTotal } from './metrics';
+import { metrics } from './monitoring/metrics';
 import { Notifier } from './notifier';
 import { workflowEngine, type WorkflowStep } from './orchestration/workflow';
 import type { PlatformClient, PlatformKind, RepoRef } from './platforms/platform';
@@ -26,6 +28,7 @@ import { createPlatformClient, resolveRepo } from './platforms/registry';
 import { PolicyEngine } from './policy/engine';
 import { PolicyGate, type GateDecision } from './policy/gate';
 import { approvalManager, type ApprovalManager } from './safety/approvals';
+import { SafetyAuditLogger } from './safety/audit';
 import { DryRunManager, type DryRunResult, type StateSnapshot } from './safety/dry-run';
 import { idempotencyManager, type IdempotencyManager } from './safety/idempotency';
 import { permissionManager, type PermissionManager } from './safety/permissions';
@@ -54,6 +57,8 @@ export interface OrchestratorDependencies {
   timeouts?: TimeoutManager;
   /** Per-scope rate limiting for the actions a run performs. */
   rateLimiter?: RateLimiter;
+  /** The incident procedures a run follows when an API breaks. */
+  runbooks?: RunbookRepository;
 }
 
 export interface OrchestratorOptions {
@@ -126,6 +131,28 @@ function riskRank(risk: DryRunSummary['risk']): number {
   return RISK_ORDER[risk];
 }
 
+/**
+ * A stable reason code for a change that needs a human.
+ *
+ * A metric label is not a log: the set of reasons has to stay small, so the
+ * gate's free-text reason is reduced to a handful of codes.
+ */
+function manualReason(decision: GateDecision): string {
+  if (decision.policyAction.type === 'deny' || decision.policyAction.type === 'rollback') {
+    return 'policy_denied';
+  }
+  if (decision.action === 'manual_required') {
+    return 'not_automatable';
+  }
+  if (decision.policyAction.type === 'flag') {
+    return 'low_confidence';
+  }
+  if (decision.policyAction.type === 'approve') {
+    return 'approval_required';
+  }
+  return 'autonomy_capped';
+}
+
 /** Per-consumer working state, carried across the workflow steps. */
 interface ConsumerState {
   repo: string;
@@ -174,6 +201,8 @@ interface RunState {
   consumers: ConsumerState[];
   /** The target API the fixer migrates consumers to, when it can be read. */
   schemaProvider?: SchemaContextProvider;
+  /** The manual steps of the breaking-change runbook. */
+  checklist: string[];
 }
 
 interface StepDependencies {
@@ -215,6 +244,7 @@ export class Orchestrator {
   private readonly dryRunManager: DryRunManager;
   private readonly timeouts: TimeoutManager;
   private readonly rateLimiter: RateLimiter;
+  private readonly runbooks: RunbookRepository;
 
   constructor(slackWebhook?: string, deps: OrchestratorDependencies = {}) {
     this.notifier = new Notifier(slackWebhook);
@@ -223,10 +253,11 @@ export class Orchestrator {
     this.approvals = deps.approvals ?? approvalManager;
     this.permissions = deps.permissions ?? permissionManager;
     this.idempotency = deps.idempotency ?? idempotencyManager;
-    this.dryRunManager = new DryRunManager(new AuditLogger(this.db));
+    this.dryRunManager = new DryRunManager(new SafetyAuditLogger(this.db));
     // Nothing in a run hangs forever, and no repository is flooded with PRs.
-    this.timeouts = deps.timeouts ?? new TimeoutManager({}, new AuditLogger(this.db));
-    this.rateLimiter = deps.rateLimiter ?? new RateLimiter(new AuditLogger(this.db));
+    this.timeouts = deps.timeouts ?? new TimeoutManager({}, new SafetyAuditLogger(this.db));
+    this.rateLimiter = deps.rateLimiter ?? new RateLimiter(new SafetyAuditLogger(this.db));
+    this.runbooks = deps.runbooks ?? new RunbookRepository(new AuditLogger(this.db));
   }
 
   async run(configPath: string, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {
@@ -262,6 +293,7 @@ export class Orchestrator {
     const deduper = new PRDeduplicator(clientFor);
 
     const userLevel = this.autonomyManager.getCurrentLevel();
+    metrics.autonomyLevel.set(userLevel);
     const canOpenPrs =
       config.rules.auto_pr &&
       !options.dryRun &&
@@ -305,6 +337,7 @@ export class Orchestrator {
       decisions: [],
       fixableChanges: [],
       prChanges: [],
+      checklist: [],
       consumers: config.consumers.map(consumer => ({
         repo: consumer.repo,
         language: consumer.language,
@@ -479,6 +512,12 @@ export class Orchestrator {
         : await this.diffEngine.compare(state.config.api.reference_url, state.config.api.spec);
     logger.info({ changeCount: state.changes.length }, 'Diff complete');
 
+    // The response procedure for a breaking API change. Its automated steps
+    // are the ones this pipeline performs; the manual ones become a
+    // checklist on the pull request, so nobody is left guessing what is
+    // still expected of them.
+    state.checklist = await this.runbookChecklist(state.changes.length, state.config.api.name);
+
     // The LLM fixer has to see the API the consumer must migrate TO, not
     // just a description of how it changed. The target spec is loaded once
     // per run and narrowed per breaking change. GraphQL SDL is not an
@@ -489,6 +528,29 @@ export class Orchestrator {
         : await SchemaContextProvider.create(state.config.api.spec);
 
     return state.changes.length;
+  }
+
+  /**
+   * The manual steps of the breaking-change runbook — the work Mantior
+   * cannot do on its own.
+   */
+  private async runbookChecklist(changes: number, api: string): Promise<string[]> {
+    if (changes === 0) {
+      return [];
+    }
+
+    const runbook = this.runbooks.getRunbook('breaking_change_detected');
+    if (!runbook) {
+      return [];
+    }
+
+    const result = await this.runbooks.executeRunbook(runbook.id, { api, changes });
+    const manual = new Set(result.results.filter(step => step.manual).map(step => step.stepId));
+
+    return [...runbook.steps]
+      .filter(step => manual.has(step.id))
+      .sort((a, b) => a.order - b.order)
+      .map(step => step.description);
   }
 
   /**
@@ -510,6 +572,18 @@ export class Orchestrator {
         recordApprovals: true,
       });
       state.decisions.push(decision);
+
+      // The decision layer is what the agent metrics describe: what it
+      // decided, how sure it was, and how often a human still has to act.
+      metrics.agentActions.inc({
+        action: decision.action,
+        level: AutonomyLevel[decision.level],
+        outcome: decision.applyFix ? 'applied' : 'held_back',
+      });
+      metrics.agentConfidence.observe(decision.confidence.score / 100);
+      if (!decision.applyFix) {
+        metrics.manualInterventions.inc({ reason: manualReason(decision) });
+      }
 
       logger.info(
         {
@@ -905,6 +979,7 @@ export class Orchestrator {
           {
             autonomyLevel: deps.userLevel,
             manualReview,
+            checklist: state.checklist,
           },
         );
 
