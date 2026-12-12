@@ -59,6 +59,10 @@ export interface OrchestratorDependencies {
   rateLimiter?: RateLimiter;
   /** The incident procedures a run follows when an API breaks. */
   runbooks?: RunbookRepository;
+  /** A test-only scanner; replaces the AST walker so a hang can be simulated deterministically. */
+  scanner?: ASTWalker;
+  /** A test-only cloner; replaces the repo cloner so a hang can be simulated deterministically. */
+  cloner?: RepoCloner;
 }
 
 export interface OrchestratorOptions {
@@ -231,8 +235,8 @@ interface StepDependencies {
 export class Orchestrator {
   private readonly diffEngine = new DiffEngine();
   private readonly graphqlDiff = new GraphQLDiffEngine();
-  private readonly cloner = new RepoCloner();
-  private readonly walker = new ASTWalker();
+  private readonly cloner: RepoCloner;
+  private readonly walker: ASTWalker;
   private readonly graphqlScanner = new GraphQLClientScanner();
   private readonly autonomyManager: AutonomyManager;
   private readonly confidenceCalculator = new ConfidenceCalculator();
@@ -258,6 +262,8 @@ export class Orchestrator {
     this.timeouts = deps.timeouts ?? new TimeoutManager({}, new SafetyAuditLogger(this.db));
     this.rateLimiter = deps.rateLimiter ?? new RateLimiter(new SafetyAuditLogger(this.db));
     this.runbooks = deps.runbooks ?? new RunbookRepository(new AuditLogger(this.db));
+    this.cloner = deps.cloner ?? new RepoCloner();
+    this.walker = deps.scanner ?? new ASTWalker();
   }
 
   async run(configPath: string, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {

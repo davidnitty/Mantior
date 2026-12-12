@@ -14,6 +14,7 @@ import { SafetyAuditLogger } from '../safety/audit';
 import { IdempotencyManager } from '../safety/idempotency';
 import { DEFAULT_RATE_LIMITS, RateLimiter } from '../safety/rate-limit';
 import { TimeoutManager } from '../safety/timeouts';
+import type { ASTWalker } from '../scanner/ast-walker';
 import { MantiorDatabase } from '../state/database';
 
 const CONSUMER_SOURCE = [
@@ -229,12 +230,22 @@ describe('Orchestrator wired pipeline', () => {
   it('fails a consumer whose scan hangs instead of hanging the run', async () => {
     const db = MantiorDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
+    // A scanner that never resolves - the orchestrator's per-operation
+    // timeout is what fails the consumer, not the scheduler.
+    const hangingScanner = {
+      async findCallSites(): Promise<never[]> {
+        await new Promise<never>(() => undefined);
+        return [];
+      },
+    } as unknown as ASTWalker;
     const orchestrator = new Orchestrator(undefined, {
       db,
       autonomy: new AutonomyManager(AutonomyLevel.EXECUTE_WITH_APPROVAL, db),
       approvals: new ApprovalManager(audit),
-      // A scan that cannot finish in a millisecond is a scan that hangs.
-      timeouts: new TimeoutManager({ byComponent: { scanner: 1 } }, audit),
+      scanner: hangingScanner,
+      // 50ms is well under the default 10-minute consumer_scan cap, and
+      // always long enough for the hanging scanner to still be waiting.
+      timeouts: new TimeoutManager({ byAction: { consumer_scan: 50 } }, audit),
     });
 
     const result = await orchestrator.run(configPath, { dryRun: true });
@@ -245,7 +256,7 @@ describe('Orchestrator wired pipeline', () => {
     expect(errors[0]?.message).toContain('timed out');
     // The timeout is audited, so it stays visible after the fact.
     expect(audit.search({ action: 'timeout_occurred' }).length).toBeGreaterThan(0);
-  });
+  }, 10_000);
 
   it('does not open more pull requests than the rate limit allows', async () => {
     const db = MantiorDatabase.getInstance(dbPath);
