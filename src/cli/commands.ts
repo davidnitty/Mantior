@@ -6,6 +6,7 @@ import chalk from 'chalk';
 import { type Command } from 'commander';
 
 import { loadConfig } from '../config/loader';
+import { ConfigWatcher } from '../config/watcher';
 import { startHealthServer } from '../health-server';
 import { Orchestrator } from '../orchestrator';
 import { MantiorDatabase } from '../state/database';
@@ -110,6 +111,21 @@ notifications:
 
 interface ValidateOptions {
   config?: string;
+  json?: boolean;
+}
+
+interface ValidationReport {
+  ok: boolean;
+  path: string;
+  config: {
+    api: string;
+    consumers: number;
+    mappings: number;
+    spec: string;
+    specExists: boolean;
+  } | null;
+  errors: Array<{ path: string; message: string }>;
+  warnings: string[];
 }
 
 export function setupValidateCommand(program: Command): void {
@@ -117,56 +133,94 @@ export function setupValidateCommand(program: Command): void {
     .command('validate')
     .description('Validate your mantior.yaml configuration')
     .option('-c, --config <path>', 'Path to config file')
+    .option('--json', 'Output the result as JSON')
     .action((options: ValidateOptions) => {
       const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
       const absolutePath = resolve(process.cwd(), configPath);
+      const json = options.json === true;
+
+      const report: ValidationReport = {
+        ok: false,
+        path: absolutePath,
+        config: null,
+        errors: [],
+        warnings: [],
+      };
 
       if (!existsSync(absolutePath)) {
-        console.log(chalk.red(`❌ Config file not found: ${absolutePath}`));
-        console.log(chalk.gray('  Run "mantior init" to create one.'));
-        process.exit(1);
+        report.errors.push({ path: '(root)', message: `Config file not found: ${absolutePath}` });
+        emitValidationReport(report, json, absolutePath);
+        return;
       }
 
       try {
-        console.log(chalk.blue('🔍 Validating config...'));
         const config = loadConfig(absolutePath);
 
-        const errors: string[] = [];
         if (!config.security.github_token && !process.env.GITHUB_TOKEN) {
-          errors.push('GITHUB_TOKEN must be set in .env or config');
+          report.warnings.push('GITHUB_TOKEN is not set - any scan needing GitHub will fail');
         }
         if (config.consumers.length === 0) {
-          errors.push('At least one consumer is required');
-        }
-
-        if (errors.length > 0) {
-          console.log(chalk.red('❌ Config validation failed:'));
-          for (const error of errors) {
-            console.log(chalk.red(`  • ${error}`));
-          }
-          process.exit(1);
+          report.warnings.push('No consumers configured - "mantior scan" will report zero changes');
         }
 
         const specPath = config.api.spec;
         const specExists = existsSync(
-          specPath.startsWith('/') ? specPath : resolve(process.cwd(), specPath),
+          /^https?:\/\//.test(specPath) ? specPath : resolve(process.cwd(), specPath),
         );
+        if (!specExists) {
+          report.warnings.push(`Spec file does not exist: ${specPath}`);
+        }
 
-        console.log(chalk.green('✅ Config is valid!'));
-        console.log(chalk.gray(`  API: ${config.api.name}`));
-        console.log(chalk.gray(`  Consumers: ${config.consumers.length}`));
-        console.log(chalk.gray(`  Mappings: ${config.mappings.length}`));
-        console.log(
-          chalk.gray(
-            `  Spec: ${config.api.spec}${specExists ? '' : chalk.yellow(' (⚠️ not found)')}`,
-          ),
-        );
+        report.ok = true;
+        report.config = {
+          api: config.api.name,
+          consumers: config.consumers.length,
+          mappings: config.mappings.length,
+          spec: config.api.spec,
+          specExists,
+        };
+        emitValidationReport(report, json, absolutePath);
       } catch (error) {
-        console.log(chalk.red('❌ Config validation failed:'));
-        console.log(chalk.red(`  ${error instanceof Error ? error.message : String(error)}`));
-        process.exit(1);
+        report.errors.push({
+          path: 'config',
+          message: error instanceof Error ? error.message : String(error),
+        });
+        emitValidationReport(report, json, absolutePath);
       }
     });
+}
+
+function emitValidationReport(report: ValidationReport, json: boolean, absolutePath: string): void {
+  if (json) {
+    console.log(JSON.stringify(report, null, 2));
+    if (!report.ok) {
+      process.exit(1);
+    }
+    return;
+  }
+
+  if (report.errors.length > 0) {
+    console.log(chalk.red('❌ Config validation failed:'));
+    console.log(chalk.gray(`  Path: ${absolutePath}`));
+    for (const err of report.errors) {
+      console.log(chalk.red(`  • ${err.path}: ${err.message}`));
+    }
+    process.exit(1);
+  }
+
+  console.log(chalk.green('✅ Config is valid!'));
+  console.log(chalk.gray(`  Path:      ${absolutePath}`));
+  if (report.config) {
+    console.log(chalk.gray(`  API:       ${report.config.api}`));
+    console.log(chalk.gray(`  Consumers: ${report.config.consumers}`));
+    console.log(chalk.gray(`  Mappings:  ${report.config.mappings}`));
+    console.log(chalk.gray(`  Spec:      ${report.config.spec}`));
+  }
+  if (report.warnings.length > 0) {
+    for (const warning of report.warnings) {
+      console.log(chalk.yellow(`  ⚠️  ${warning}`));
+    }
+  }
 }
 
 /**
@@ -467,13 +521,13 @@ export function setupServerCommand(program: Command): void {
     .command('server')
     .description('Run Mantior as a background server with webhooks')
     .option('-p, --port <number>', 'Port for health/metrics server', '8080')
-    .option('--watch', 'Watch for config changes and auto-reload (Phase 2)')
+    .option('--watch', 'Watch mantior.yaml for changes and reload without restarting')
     .action((options: ServerOptions) => {
       const port = Number.parseInt(options.port ?? process.env.HEALTH_PORT ?? '8080', 10);
       const watch = options.watch ?? false;
       console.log(
         chalk.blue(
-          `🛡️  Mantior Server starting on port ${port}...${watch ? ' (watch: Phase 2)' : ''}`,
+          `🛡️  Mantior Server starting on port ${port}...${watch ? ' (watching config)' : ''}`,
         ),
       );
 
@@ -482,9 +536,47 @@ export function setupServerCommand(program: Command): void {
       console.log(chalk.gray(`  Health:    http://localhost:${port}/health`));
       console.log(chalk.gray(`  Metrics:   http://localhost:${port}/metrics`));
       console.log(chalk.gray(`  Webhook:   http://localhost:${port}/webhook`));
+
+      let watcher: ConfigWatcher | null = null;
+      if (watch) {
+        watcher = new ConfigWatcher();
+        watcher.on('reload', event => {
+          console.log(
+            chalk.green(
+              `\n  ⟳ Config reloaded: api=${event.config?.api.name ?? '?'}, consumers=${event.config?.consumers.length ?? 0}`,
+            ),
+          );
+        });
+        watcher.on('invalid', event => {
+          console.log(
+            chalk.yellow(
+              `\n  ✗ Config reload rejected (${event.errors.length} issue${event.errors.length === 1 ? '' : 's'}); keeping previous config:`,
+            ),
+          );
+          for (const err of event.errors) {
+            console.log(chalk.yellow(`      - ${err.path}: ${err.message}`));
+          }
+        });
+        watcher.on('stopped', info => {
+          console.log(chalk.gray(`\n  ⓘ Config watcher stopped (${info.reason}).`));
+        });
+        watcher.start();
+        if (watcher.currentConfig) {
+          console.log(
+            chalk.gray(
+              `  Watching:   ${process.env.MANTIOR_CONFIG ?? 'mantior.yaml'} (initial: api=${watcher.currentConfig.api.name}, consumers=${watcher.currentConfig.consumers.length})`,
+            ),
+          );
+        } else {
+          console.log(
+            chalk.yellow('  Watching:   (initial read failed; waiting for a valid edit)'),
+          );
+        }
+      }
       console.log(chalk.gray('\n  Press Ctrl+C to stop.\n'));
 
       const shutdown = (): void => {
+        watcher?.stop();
         console.log(chalk.gray('\n  Stopping Mantior server.'));
         process.exit(0);
       };
