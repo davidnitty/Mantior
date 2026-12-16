@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The hand-rolled section parsers in `src/config/loader.ts` were replaced by a single `validateConfig(document)` call. `MantiorConfig` is now `z.infer<typeof MantiorConfigSchema>`, so the loader and the runtime cannot disagree on what a config looks like.
+- **npm publishing uses OIDC trusted publishing** - the release workflow exchanges GitHub's OIDC token for a short-lived npm credential, so no long-lived npm token is stored. npm expires every granular access token that bypasses 2FA and carries direct-publish rights on February 28, 2027, so a token-based release would break on that date.
 
 ## [1.3.0] - 2026-12-11
 

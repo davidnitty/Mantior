@@ -6,12 +6,18 @@ on:
       - 'v*'
   workflow_dispatch: # Manual trigger
 
+# The only credential in this workflow is the OIDC token that npm exchanges
+# for a short-lived publish credential. There is no NPM_TOKEN secret: npm
+# expires every granular access token that bypasses 2FA and carries
+# direct-publish rights on February 28, 2027.
 permissions:
   contents: read
-  id-token: write # Required for npm OIDC trusted publishing (npm >= 11.5.1)
+  id-token: write # Mints the OIDC token npm exchanges for publish rights
 
 jobs:
   publish:
+    # GitHub-hosted runners only - npm trusted publishing does not support
+    # self-hosted runners.
     runs-on: ubuntu-latest
 
     steps:
@@ -21,14 +27,54 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          # Node 22 keeps the pinned better-sqlite3 prebuilds usable (no native rebuild)
+          # Node 22 keeps the pinned better-sqlite3 prebuilds usable (no native
+          # rebuild). Node 24 is not an option here: better-sqlite3@11 ships no
+          # prebuild for ABI 137, so the install would compile from source.
           node-version: '22'
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false # A poisoned cache could expose the OIDC token
+          #
+          # NOTE: `registry-url` is deliberately NOT set here, and must not be
+          # re-added. It makes setup-node write
+          #   //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}
+          # into .npmrc. With trusted publishing there is no NODE_AUTH_TOKEN, so
+          # that expands to an empty string - npm then decides token auth is
+          # already configured, never starts the OIDC exchange, and fails with
+          # the same misleading 404 a dead token produces (setup-node#1551,
+          # npm/documentation#1960). registry.npmjs.org is the default registry
+          # anyway, so nothing is lost by omitting it.
 
       - name: Upgrade npm for trusted publishing
-        run: npm install -g npm@11
-        # npm >= 11.5.1 is required for OIDC trusted publishing
+        run: npm install -g npm@^11.5.1
+        # npm >= 11.5.1 is required for OIDC trusted publishing. Node 22 ships
+        # npm 10, which does not know how to do the OIDC exchange at all.
+
+      - name: Verify npm supports trusted publishing
+        run: |
+          echo "node $(node --version), npm $(npm --version)"
+          node -e '
+          const need = [11, 5, 1];
+          const got = process.argv[1].split(".").map(Number);
+          const ok =
+            got[0] > need[0] ||
+            (got[0] === need[0] &&
+              (got[1] > need[1] || (got[1] === need[1] && got[2] >= need[2])));
+          if (!ok) {
+            console.error(
+              `::error::npm ${process.argv[1]} is too old for trusted publishing (need >= 11.5.1).`,
+            );
+            process.exit(1);
+          }
+          ' "$(npm --version)"
+
+      - name: Clear any token auth so the OIDC exchange can engage
+        run: |
+          NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
+          if [ -f "$NPMRC" ] && grep -q '_authToken' "$NPMRC"; then
+            echo "Stripped _authToken from $NPMRC"
+            sed -i '/_authToken/d' "$NPMRC"
+          else
+            echo "No _authToken in $NPMRC - nothing to do"
+          fi
 
       - name: Install dependencies
         run: npm ci
@@ -45,40 +91,6 @@ jobs:
         run: |
           node -e "const p=require('./package.json');const b=(p.bin||{}).mantior||'';if(!b){console.error('bin.mantior is missing');process.exit(1)}if(b.startsWith('./')){console.error('bin.mantior must not start with ./ (npm 11 drops it): '+b);process.exit(1)}if(!require('fs').existsSync(b)){console.error('bin target is missing: '+b);process.exit(1)}console.log('manifest ok: '+b)"
 
-      - name: Diagnose npm authentication
-        run: |
-          set +e
-          echo "node: $(node --version)"
-          echo "npm:  $(npm --version)"
-          RAW="${NODE_AUTH_TOKEN:-}"
-          TRIMMED="$(printf '%s' "$RAW" | tr -d '[:space:]')"
-          echo "token present: $([ -n "$RAW" ] && echo yes || echo no)"
-          echo "token raw length: ${#RAW}"
-          echo "token trimmed length: ${#TRIMMED}"
-          if [ "$RAW" != "$TRIMMED" ]; then
-            echo "token contains whitespace: yes"
-          else
-            echo "token contains whitespace: no"
-          fi
-          case "$TRIMMED" in
-            npm_*) echo "token shape: granular access token (npm_ prefix)";;
-            *) echo "token shape: other or legacy";;
-          esac
-          if [ -n "$TRIMMED" ]; then
-            echo "token fingerprint: $(printf '%s' "$TRIMMED" | sha256sum | cut -c1-16)"
-            export NODE_AUTH_TOKEN="$TRIMMED"
-            echo "--- raw registry response for GET /-/whoami ---"
-            WHOAMI_STATUS=$(curl -sS -o whoami.json -w '%{http_code}' -H "Authorization: Bearer $TRIMMED" https://registry.npmjs.org/-/whoami || echo curl_failed)
-            echo "http status: $WHOAMI_STATUS"
-            cat whoami.json
-            echo ""
-            echo "--- npm whoami ---"
-            npm whoami --registry https://registry.npmjs.org/
-            echo "whoami exit: $?"
-          fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
-
       - name: Publish to npm (skip if already published)
         run: |
           PKG_NAME=$(node -p "require('./package.json').name")
@@ -87,23 +99,8 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published - skipping."
             exit 0
           fi
-          # A pasted token can carry a trailing newline, which npm rejects as invalid.
-          NODE_AUTH_TOKEN="$(printf '%s' "${NODE_AUTH_TOKEN:-}" | tr -d '[:space:]')"
-          export NODE_AUTH_TOKEN
-          if [ -z "$NODE_AUTH_TOKEN" ] || [ "$NODE_AUTH_TOKEN" = "XXXXX-XXXXX-XXXXX-XXXXX" ]; then
-            echo "::notice::No usable npm token found - publishing via OIDC trusted publishing."
-            unset NODE_AUTH_TOKEN
-            printf 'registry=https://registry.npmjs.org/\n' > .npmrc
-          else
-            echo "::notice::Publishing with the npm token from the NPM secret (length ${#NODE_AUTH_TOKEN})."
-          fi
-          if ! npm publish --access public --provenance; then
-            if npm view "$PKG_NAME@$PKG_VERSION" version >/dev/null 2>&1; then
-              echo "::warning::Package published, but provenance generation failed."
-              exit 0
-            fi
-            echo "::warning::Provenance publish failed - retrying without provenance."
-            npm publish --access public
-          fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
+          # Authenticates via GitHub OIDC against the trusted publisher configured
+          # on npmjs.com for davidnitty/Mantior + this workflow filename
+          # (npm-publish.yml). No NPM_TOKEN env block on purpose: npm only falls
+          # back to OIDC when it finds no token.
+          npm publish --access public --provenance
