@@ -211,7 +211,9 @@ GitHub Enterprise, GitLab and Bitbucket Cloud behind one `PlatformClient` seam.
 **v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
 See [docs/resume-map.md](docs/resume-map.md).
 
-**v2 — reach.** Real OpenTelemetry SDK · config schema + watcher. Azure DevOps now joins the `PlatformClient` seam, so GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud and Azure DevOps all run the same pipeline.
+**v1.4 — config schema + watcher.** `mantior.yaml` is now defined by a Zod schema (`src/config/schema.ts`). `mantior validate` reports structured errors with field paths and a `--json` mode. `mantior server --watch` polls the config and reloads without restarting; invalid edits keep the previous good config, so an in-progress save never crashes a long-running daemon.
+
+**v2 — reach.** Real OpenTelemetry SDK. Azure DevOps now joins the `PlatformClient` seam, so GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud and Azure DevOps all run the same pipeline.
 
 **Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
 

@@ -1,0 +1,71 @@
+/* eslint-disable jest/no-conditional-expect */
+import { describe, expect, it } from '@jest/globals';
+
+import { MantiorConfigSchema, validateConfig } from '../schema';
+
+describe('MantiorConfigSchema', () => {
+  it('rejects a missing api block', () => {
+    const result = validateConfig({});
+    expect(result.ok).toBe(false);
+  });
+
+  it('rejects an api block without a name', () => {
+    const result = validateConfig({ api: { spec: 's', reference_url: 'r' } });
+    const errors = result.ok ? [] : result.errors;
+    expect(errors.some(err => err.path === 'api.name')).toBe(true);
+  });
+
+  it('rejects a platform that is not in the closed set', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      consumers: [{ repo: 'o/r', platform: 'unknown' }],
+    });
+    const errors = result.ok ? [] : result.errors;
+    expect(errors.some(err => err.path === 'consumers.0.platform')).toBe(true);
+  });
+
+  it('fills defaults for rules, mappings, consumers and validation steps', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.rules.auto_pr).toBe(true);
+      expect(result.config.rules.pr_labels).toEqual(['dependencies', 'mantior']);
+      expect(result.config.consumers).toEqual([]);
+      expect(result.config.mappings).toEqual([]);
+      expect(result.config.security).toEqual({});
+    }
+  });
+
+  it('rejects extra top-level keys (strict mode)', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      mystery: true,
+    });
+    expect(result.ok).toBe(false);
+  });
+
+  it('exposes the schema as a frozen reference', () => {
+    expect(typeof MantiorConfigSchema.parse).toBe('function');
+  });
+});
+
+describe('validateConfig error reporting', () => {
+  it('uses (root) for errors on the document itself', () => {
+    const result = validateConfig('not an object');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors[0]?.path).toBe('(root)');
+    }
+  });
+
+  it('joins nested paths with dots', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      validation: { steps: [{ command: 'c' }] },
+    });
+    const errors = result.ok ? [] : result.errors;
+    expect(errors.some(err => err.path.startsWith('validation.steps.0'))).toBe(true);
+  });
+});

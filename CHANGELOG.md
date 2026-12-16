@@ -4,6 +4,18 @@ All notable changes to Mantior are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Zod config schema** - `src/config/schema.ts` is the single source of truth for the shape of `mantior.yaml`. The TypeScript type, `mantior validate`, and `ConfigWatcher` all derive from it. Strict mode rejects unknown top-level keys; defaults are applied where the user omits them. The error report carries the failing field's dotted path.
+- **`mantior validate --json`** - structured output: `ok`, `path`, `config` (api, consumers, mappings, spec), `errors[]` (with paths), `warnings[]`.
+- **`mantior server --watch`** - polls `mantior.yaml`, validates on every change, keeps the last good config when an edit is invalid, and emits `reload` / `invalid` / `stopped` events. Invalid edits are logged with their field paths; a deleted file stops the watcher cleanly.
+
+### Changed
+
+- The hand-rolled section parsers in `src/config/loader.ts` were replaced by a single `validateConfig(document)` call. `MantiorConfig` is now `z.infer<typeof MantiorConfigSchema>`, so the loader and the runtime cannot disagree on what a config looks like.
+
 ## [1.3.0] - 2026-12-11
 
 ### Added
