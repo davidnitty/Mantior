@@ -4,6 +4,19 @@ All notable changes to Mantior are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Migration graph in the pull request** - every migration PR now carries a Mermaid diagram: the API spec, the breaking change, the consumer repository and the call sites that still use it. `src/github/migration-graph.ts` builds it, and every label is sanitized so an untrusted repository name or path cannot break the diagram.
+- **Migration risk score** - a 0-100 score for the run, computed from measured inputs only: blast radius (the consumer repositories that still call the changed API), call sites, breaking and risky change volume, the work left for a human and the fixer's confidence. The pull request lists every factor with its points, and names the inputs Mantior does not have yet (runtime traffic, test coverage, deprecation deadline) instead of counting them as zero.
+- **Migration tax estimate** - the engineering time and cost a run avoids, from the new `economics` block in `mantior.yaml` (`estimated_hours_per_fix`, `engineer_hourly_cost`, `currency`). The number says "avoided if the pull requests are merged" - never money already saved.
+- **Executive metrics** - `mantior_migration_risk_score`, `mantior_migration_tax_hours_total` and `mantior_migration_tax_cost_total` on `/metrics`.
+
+### Changed
+
+- `mantior fix` prints the migration risk score and the estimated engineering time avoided; `mantior fix --json` returns both in the result object.
+
 ## [1.4.0] - 2026-12-16
 
 ### Added

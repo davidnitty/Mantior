@@ -169,10 +169,37 @@ rules:
   default_reviewer: "@api-team"
   pr_labels: ["dependencies", "mantior"]
 
+economics:
+  estimated_hours_per_fix: 4      # hours one consumer migration costs by hand
+  engineer_hourly_cost: 100       # fully-loaded hourly cost of one engineer
+  currency: "USD"
+
 mappings:
   - old_path: "response.body.amount"
     new_path: "response.body.amount_cents"
 ```
+
+## The executive layer
+
+Every migration pull request now answers the two questions a reviewer actually
+asks: **how bad is this, and what does it save?**
+
+- **Migration graph** - a Mermaid diagram in the pull request body: the API
+  spec, the breaking change, the consumer repository and the call sites that
+  still use it.
+- **Migration risk score** - a 0-100 score built from measured inputs only:
+  blast radius (the consumer repositories that still call the changed API),
+  call sites, breaking and risky change volume, the work left for a human and
+  the fixer's confidence. The pull request lists every factor and its points,
+  and names the inputs Mantior does not have yet (runtime traffic, test
+  coverage, deprecation deadline) instead of counting them as zero.
+- **Migration tax avoided** - the engineering time and cost the run avoids,
+  from the `economics` block below. The number says *avoided if the pull
+  requests are merged*; it is never money already saved.
+
+`mantior fix` prints the risk score and the estimate, `mantior fix --json` returns
+both, and the metrics are on `/metrics`: `mantior_migration_risk_score`,
+`mantior_migration_tax_hours_total`, `mantior_migration_tax_cost_total`.
 
 ## Security
 
