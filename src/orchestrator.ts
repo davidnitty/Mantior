@@ -7,10 +7,19 @@ import { AutonomyLevel, AutonomyManager } from './autonomy/levels';
 import { configHash, loadConfig, type MantiorConfig } from './config/loader';
 import { costConfigFromEnv, CostController } from './cost-control';
 import { DiffEngine, type BreakingChange } from './diff/engine';
+import {
+  computeMigrationRiskScore,
+  estimateMigrationTax,
+  migrationTaxAssumptions,
+  type ExecutiveSummary,
+  type MigrationRiskScore,
+  type MigrationTaxEstimate,
+} from './economics/migration-tax';
 import { ConfidenceCalculator } from './fixer/confidence';
 import { DeterministicFixer } from './fixer/deterministic';
 import { LLMRouter } from './fixer/llm-router';
 import { applyTestFixtureFixes, type TestFixResult } from './fixer/test-fixture-fixer';
+import { generateMigrationGraph } from './github/migration-graph';
 import { generatePRBody } from './github/pr-body-generator';
 import { PRDeduplicator } from './github/pr-dedupe';
 import { PROpener, type PROpeningResult } from './github/pr-opener';
@@ -19,7 +28,13 @@ import { GraphQLClientScanner } from './graphql/scanner';
 import { RunbookRepository } from './knowledge/runbooks';
 import { SchemaContextProvider } from './knowledge/schema-context';
 import { logger } from './logger';
-import { errorsTotal, scansTotal } from './metrics';
+import {
+  errorsTotal,
+  migrationRiskScore,
+  migrationTaxCost,
+  migrationTaxHours,
+  scansTotal,
+} from './metrics';
 import { metrics } from './monitoring/metrics';
 import { Notifier } from './notifier';
 import { workflowEngine, type WorkflowStep } from './orchestration/workflow';
@@ -98,6 +113,10 @@ export interface OrchestratorResult {
   changesRequiringReview?: number;
   /** Present in dry-run mode: what the run would have changed. */
   dryRun?: DryRunSummary;
+  /** Migration risk score for this run (0-100) with the factors behind it. */
+  migrationRisk?: MigrationRiskScore;
+  /** Estimated engineering time and cost this run avoids, if the PRs merge. */
+  migrationTax?: MigrationTaxEstimate;
 }
 
 interface ConsumerOutcome {
@@ -207,6 +226,8 @@ interface RunState {
   schemaProvider?: SchemaContextProvider;
   /** The manual steps of the breaking-change runbook. */
   checklist: string[];
+  /** The executive layer of the run: risk score and estimated tax avoided. */
+  executive?: ExecutiveSummary;
 }
 
 interface StepDependencies {
@@ -428,6 +449,10 @@ export class Orchestrator {
       autonomyLogs: this.buildAutonomyLogs(state, userLevel),
     });
 
+    // The executive layer: the risk score and the estimated tax avoided.
+    const executive = state.executive ?? this.buildExecutiveSummary(state);
+    this.recordExecutiveMetrics(executive, prsOpened);
+
     const summary: OrchestratorResult = {
       status,
       changesDetected: state.changes.length,
@@ -439,6 +464,8 @@ export class Orchestrator {
       workflowId,
       changesRequiringReview: gatedChanges,
       dryRun: state.dryRun ? this.summarizeDryRun(state) : undefined,
+      migrationRisk: executive.risk,
+      migrationTax: executive.tax,
     };
 
     await this.notifier.notify({
@@ -931,6 +958,10 @@ export class Orchestrator {
       return;
     }
 
+    // The executive layer of this run: how urgent it is and what it is worth.
+    const executive = this.buildExecutiveSummary(state);
+    state.executive = executive;
+
     for (const consumer of state.consumers) {
       if (consumer.error !== undefined || consumer.dir === undefined) {
         continue;
@@ -986,6 +1017,13 @@ export class Orchestrator {
             autonomyLevel: deps.userLevel,
             manualReview,
             checklist: state.checklist,
+            migrationGraph: generateMigrationGraph({
+              repo: consumer.repo,
+              changes: state.prChanges.length > 0 ? state.prChanges : state.changes,
+              callSites: consumer.callSites,
+              fixedFiles: Object.keys(consumer.fixedFiles),
+            }),
+            executive,
           },
         );
 
@@ -1077,6 +1115,66 @@ export class Orchestrator {
   // ──────────────────────────────────────────────
   // PERSISTENCE
   // ──────────────────────────────────────────────
+
+  /**
+   * The executive layer of a run: the migration risk score and the estimated
+   * engineering time the run avoids.
+   *
+   * Every input is measured - the repositories and call sites the scanner
+   * found, the changes the gate delivered, the work left for a human and the
+   * fixer's confidence. Inputs Mantior does not have are listed as "not
+   * factored" instead of counting as zero.
+   */
+  private buildExecutiveSummary(state: RunState): ExecutiveSummary {
+    const assumptions = migrationTaxAssumptions(state.config.economics);
+    const delivered = state.prChanges.length > 0 ? state.prChanges : state.changes;
+    const affected = state.consumers.filter(consumer => consumer.callSites.length > 0);
+    const callSites = state.consumers.reduce(
+      (total, consumer) => total + consumer.callSites.length,
+      0,
+    );
+    const manualInterventions =
+      state.consumers.reduce((total, consumer) => total + consumer.manualInterventions, 0) +
+      state.decisions.filter(decision => !decision.applyFix).length;
+    const meanConfidence =
+      delivered.length > 0
+        ? delivered.reduce((total, change) => total + change.confidence, 0) / delivered.length
+        : 100;
+    const validationFailed = state.consumers.some(consumer =>
+      consumer.validationResults.some(result => !result.success && result.required),
+    );
+    const repositories = state.consumers.filter(
+      consumer => consumer.error === undefined && Object.keys(consumer.fixedFiles).length > 0,
+    ).length;
+
+    return {
+      risk: computeMigrationRiskScore({
+        affectedRepositories: affected.length,
+        callSites,
+        breakingChanges: delivered.filter(change => change.severity === 'breaking').length,
+        riskyChanges: delivered.filter(change => change.severity === 'risky').length,
+        manualInterventions,
+        meanConfidence,
+        validationFailed,
+      }),
+      tax: estimateMigrationTax(repositories, assumptions),
+    };
+  }
+
+  /**
+   * Publish the executive layer as metrics. The counters track an estimate
+   * of the time avoided - realised only when the pull requests merge - so
+   * they are counted per pull request, never per scan.
+   */
+  private recordExecutiveMetrics(executive: ExecutiveSummary, prsOpened: number): void {
+    migrationRiskScore.observe(executive.risk.score);
+    if (prsOpened === 0) {
+      return;
+    }
+    const { currency, estimatedHoursPerFix, engineerHourlyCost } = executive.tax.assumptions;
+    migrationTaxHours.inc(estimatedHoursPerFix * prsOpened);
+    migrationTaxCost.inc({ currency }, engineerHourlyCost * estimatedHoursPerFix * prsOpened);
+  }
 
   /** One audit row per breaking change, with the decision that was enforced. */
   private buildAutonomyLogs(

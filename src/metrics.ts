@@ -55,6 +55,32 @@ export const scansTotal = new client.Counter({
   registers: [register],
 });
 
+/**
+ * The executive layer as metrics. The two counters track an ESTIMATE of the
+ * engineering time and cost a migration avoids - realised only when the pull
+ * requests merge - so the HELP string says so and nobody reads them as money
+ * already saved.
+ */
+export const migrationTaxHours = new client.Counter({
+  name: 'mantior_migration_tax_hours_total',
+  help: 'Estimated engineering hours avoided by opened migrations (realised only if merged)',
+  registers: [register],
+});
+
+export const migrationTaxCost = new client.Counter({
+  name: 'mantior_migration_tax_cost_total',
+  help: 'Estimated engineering cost avoided by opened migrations (realised only if merged)',
+  labelNames: ['currency'],
+  registers: [register],
+});
+
+export const migrationRiskScore = new client.Histogram({
+  name: 'mantior_migration_risk_score',
+  help: 'Migration risk score per run (0-100)',
+  buckets: [0, 10, 25, 50, 75, 100],
+  registers: [register],
+});
+
 /** Prometheus text exposition of all registered metrics. */
 export async function metricsContent(): Promise<string> {
   const content = await register.metrics();

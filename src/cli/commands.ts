@@ -7,6 +7,7 @@ import { type Command } from 'commander';
 
 import { loadConfig } from '../config/loader';
 import { ConfigWatcher } from '../config/watcher';
+import { formatCost, formatHours } from '../economics/migration-tax';
 import { startHealthServer } from '../health-server';
 import { Orchestrator } from '../orchestrator';
 import { MantiorDatabase } from '../state/database';
@@ -90,6 +91,13 @@ rules:
   auto_pr: true
   default_reviewer: "@api-team"
   pr_labels: ["dependencies", "mantior"]
+
+economics:
+  # Engineering hours one consumer migration costs by hand.
+  estimated_hours_per_fix: 4
+  # Fully-loaded hourly cost of one engineer (used for the migration tax estimate).
+  engineer_hourly_cost: 100
+  currency: "USD"
 
 mappings:
   - old_path: "response.body.old_field"
@@ -374,6 +382,20 @@ export function setupFixCommand(program: Command): void {
         console.log(chalk.gray(`  Changes: ${result.changesDetected}`));
         console.log(chalk.gray(`  PRs Opened: ${result.prsOpened}`));
         console.log(chalk.gray(`  Manual Interventions: ${result.manualInterventions}`));
+        if (result.migrationRisk) {
+          console.log(
+            chalk.gray(
+              `  Migration risk score: ${result.migrationRisk.score}/100 (${result.migrationRisk.band})`,
+            ),
+          );
+        }
+        if (result.migrationTax && result.migrationTax.repositories > 0) {
+          console.log(
+            chalk.gray(
+              `  Estimated engineering time avoided (if the PRs merge): ${formatHours(result.migrationTax.hours)} (${formatCost(result.migrationTax.cost, result.migrationTax.currency)})`,
+            ),
+          );
+        }
         if ((result.changesRequiringReview ?? 0) > 0) {
           console.log(
             chalk.yellow(`  Changes held back for a human: ${result.changesRequiringReview}`),

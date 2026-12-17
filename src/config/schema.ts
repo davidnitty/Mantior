@@ -68,6 +68,13 @@ export const MantiorConfigSchema = z
       )
       .default([]),
     notifications: z.object({ slack_webhook: z.string().optional() }).default({}),
+    economics: z
+      .object({
+        estimated_hours_per_fix: z.number().nonnegative().default(4),
+        engineer_hourly_cost: z.number().nonnegative().default(100),
+        currency: z.string().min(1).default('USD'),
+      })
+      .optional(),
     validation: z
       .object({
         enabled: z.boolean().default(true),

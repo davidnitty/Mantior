@@ -69,3 +69,46 @@ describe('validateConfig error reporting', () => {
     expect(errors.some(err => err.path.startsWith('validation.steps.0'))).toBe(true);
   });
 });
+
+describe('economics block', () => {
+  it('is optional, so a config without it stays valid', () => {
+    const result = validateConfig({ api: { name: 'a', spec: 's', reference_url: 'r' } });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.economics).toBeUndefined();
+    }
+  });
+
+  it('fills the defaults inside a provided block', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      economics: { estimated_hours_per_fix: 8 },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.economics?.estimated_hours_per_fix).toBe(8);
+      expect(result.config.economics?.engineer_hourly_cost).toBe(100);
+      expect(result.config.economics?.currency).toBe('USD');
+    }
+  });
+
+  it('accepts an override', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      economics: { estimated_hours_per_fix: 8, engineer_hourly_cost: 120, currency: 'GBP' },
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.economics?.estimated_hours_per_fix).toBe(8);
+      expect(result.config.economics?.currency).toBe('GBP');
+    }
+  });
+
+  it('rejects a negative hourly cost', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      economics: { engineer_hourly_cost: -1 },
+    });
+    expect(result.ok).toBe(false);
+  });
+});
