@@ -6,13 +6,23 @@ on:
       - 'v*'
   workflow_dispatch: # Manual trigger
 
-# The only credential in this workflow is the OIDC token that npm exchanges
-# for a short-lived publish credential. There is no NPM_TOKEN secret: npm
-# expires every granular access token that bypasses 2FA and carries
-# direct-publish rights on February 28, 2027.
+# Authentication is the granular npm token in the NPM secret, for now.
+#
+# The package has a Trusted Publisher configured on npm for this repository
+# and workflow, and this file keeps `id-token: write` so the provenance
+# attestation is still signed through GitHub's OIDC token. But the npm
+# registry cannot match the immutable OIDC subject claims GitHub issues to
+# repositories created after 2026-07-15 (npm/cli#9969) - it answers the token
+# exchange with 404 "package not found" - so a token-free publish is
+# impossible until npm ships a fix.
+#
+# When npm/cli#9969 is fixed: remove `registry-url` below and the
+# NODE_AUTH_TOKEN env on the publish step, restore the step that strips
+# _authToken from .npmrc, and delete the NPM secret. Note that bypass-2FA
+# granular tokens with direct-publish rights expire on February 28, 2027.
 permissions:
   contents: read
-  id-token: write # Mints the OIDC token npm exchanges for publish rights
+  id-token: write # Signs the provenance attestation (sigstore) via OIDC
 
 jobs:
   publish:
@@ -31,24 +41,20 @@ jobs:
           # rebuild). Node 24 is not an option here: better-sqlite3@11 ships no
           # prebuild for ABI 137, so the install would compile from source.
           node-version: '22'
-          package-manager-cache: false # A poisoned cache could expose the OIDC token
-          #
-          # NOTE: `registry-url` is deliberately NOT set here, and must not be
-          # re-added. It makes setup-node write
-          #   //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}
-          # into .npmrc. With trusted publishing there is no NODE_AUTH_TOKEN, so
-          # that expands to an empty string - npm then decides token auth is
-          # already configured, never starts the OIDC exchange, and fails with
-          # the same misleading 404 a dead token produces (setup-node#1551,
-          # npm/documentation#1960). registry.npmjs.org is the default registry
-          # anyway, so nothing is lost by omitting it.
+          # Writes //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN} into the
+          # user-level .npmrc, which is how the publish step authenticates with
+          # the NPM secret. Remove this line when switching back to OIDC
+          # (npm/cli#9969): with no token and no registry-url, npm performs the
+          # OIDC token exchange instead.
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false # A poisoned cache could expose credentials
 
-      - name: Upgrade npm for trusted publishing
+      - name: Upgrade npm
         run: npm install -g npm@^11.5.1
-        # npm >= 11.5.1 is required for OIDC trusted publishing. Node 22 ships
-        # npm 10, which does not know how to do the OIDC exchange at all.
+        # npm >= 11.5.1 is required for trusted publishing; this also matches
+        # the npm version that published 1.3.0 with provenance.
 
-      - name: Verify npm supports trusted publishing
+      - name: Verify npm version
         run: |
           echo "node $(node --version), npm $(npm --version)"
           node -e '
@@ -60,21 +66,11 @@ jobs:
               (got[1] > need[1] || (got[1] === need[1] && got[2] >= need[2])));
           if (!ok) {
             console.error(
-              `::error::npm ${process.argv[1]} is too old for trusted publishing (need >= 11.5.1).`,
+              `::error::npm ${process.argv[1]} is too old (need >= 11.5.1).`,
             );
             process.exit(1);
           }
           ' "$(npm --version)"
-
-      - name: Clear any token auth so the OIDC exchange can engage
-        run: |
-          NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
-          if [ -f "$NPMRC" ] && grep -q '_authToken' "$NPMRC"; then
-            echo "Stripped _authToken from $NPMRC"
-            sed -i '/_authToken/d' "$NPMRC"
-          else
-            echo "No _authToken in $NPMRC - nothing to do"
-          fi
 
       - name: Install dependencies
         run: npm ci
@@ -92,6 +88,8 @@ jobs:
           node -e "const p=require('./package.json');const b=(p.bin||{}).mantior||'';if(!b){console.error('bin.mantior is missing');process.exit(1)}if(b.startsWith('./')){console.error('bin.mantior must not start with ./ (npm 11 drops it): '+b);process.exit(1)}if(!require('fs').existsSync(b)){console.error('bin target is missing: '+b);process.exit(1)}console.log('manifest ok: '+b)"
 
       - name: Publish to npm (skip if already published)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM }}
         run: |
           PKG_NAME=$(node -p "require('./package.json').name")
           PKG_VERSION=$(node -p "require('./package.json').version")
@@ -99,8 +97,14 @@ jobs:
             echo "::notice::$PKG_NAME@$PKG_VERSION already published - skipping."
             exit 0
           fi
-          # Authenticates via GitHub OIDC against the trusted publisher configured
-          # on npmjs.com for davidnitty/Mantior + this workflow filename
-          # (npm-publish.yml). No NPM_TOKEN env block on purpose: npm only falls
-          # back to OIDC when it finds no token.
+          # A pasted token can carry trailing whitespace, which npm rejects.
+          NODE_AUTH_TOKEN="$(printf '%s' "${NODE_AUTH_TOKEN:-}" | tr -d '[:space:]')"
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::error::The NPM secret is empty - cannot publish."
+            exit 1
+          fi
+          export NODE_AUTH_TOKEN
+          # Token auth for now: the npm registry cannot match this repository's
+          # immutable OIDC subject yet (npm/cli#9969). npm still attempts the
+          # OIDC exchange first, ignores its 404, and then uses this token.
           npm publish --access public --provenance
