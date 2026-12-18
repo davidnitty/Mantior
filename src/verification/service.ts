@@ -195,16 +195,25 @@ function errorStatus(error: unknown): number | undefined {
 
 /**
  * 401/403/404 is definitive: access was revoked, the repository is gone, or
- * it was never readable - that is new information about the code. Everything
- * else (5xx, 429, timeouts, socket resets, git lock contention, a crashed
- * scanner) says nothing about the code; it is only a failure to look.
+ * it was never readable - that is new information about the code. A 403 that
+ * is a primary or secondary rate limit is the exception: throttling says
+ * nothing about access. Everything else (5xx, 429, timeouts, socket resets,
+ * git lock contention, a crashed scanner) says nothing about the code; it is
+ * only a failure to look.
  */
+const RATE_LIMIT_PATTERN = /\brate limit\b/i;
+
 export function classifyFailure(error: unknown): FailureKind {
+  const message = errorMessage(error);
+  // GitHub answers primary and secondary rate limits with 403 as well as 429.
+  // A throttled request says nothing about access or the code: it is transient.
+  if (RATE_LIMIT_PATTERN.test(message)) {
+    return 'transient';
+  }
   const status = errorStatus(error);
   if (status !== undefined) {
     return ACCESS_LOST_STATUSES.has(status) ? 'access_lost' : 'transient';
   }
-  const message = errorMessage(error);
   return ACCESS_LOST_PATTERNS.some(pattern => pattern.test(message)) ? 'access_lost' : 'transient';
 }
 

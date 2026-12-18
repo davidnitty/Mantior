@@ -10,12 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Observation health, separate from migration state** - the `migrations` table gains `observation_health` (`fresh | stale | unreachable`), `consecutive_failures` and `last_successful_scan_at` (additive migration; warm databases are upgraded and settled migrations get their clock backfilled from `updated_at`). A successful scan resets the counter, restores `fresh` and stamps `last_successful_scan_at`; transient failures escalate `fresh` (< 2) -> `stale` (2-4) -> `unreachable` (>= 5), and definitive access loss marks the migration `unreachable` immediately.
 - **Verification health metrics** - `mantior_verification_observation_health{repo,state="fresh|stale|unreachable"}` and `mantior_verification_last_success_timestamp_seconds{repo}`, published alongside the funnel gauges. `mantior verify` includes `observationHealth`, `consecutiveFailures` and `lastSuccessfulScanAt` in JSON output and shows observation health in text output when it is not `fresh`.
-- README Security section now lists the supply-chain guarantees (npm publish attestations and SLSA provenance v1 on every published version; multi-arch `linux/amd64` + `linux/arm64` GHCR images under one manifest digest across tags) and the complete least-privilege GitHub App permission set, including `issues: write`.
+- README Security section now lists the supply-chain guarantees (npm publish attestations and SLSA provenance v1 on published releases; multi-arch `linux/amd64` + `linux/arm64` GHCR images under one manifest digest across tags) and the complete least-privilege GitHub App permission set, including `issues: write`.
 
 ### Changed
 
 - **Verification failures are classified before they touch code state** - `classifyFailure` splits clone, scan and lookup failures into `access_lost` (401/403/404, or git messages for authentication failure / repository not found) and `transient` (5xx, 429, timeouts, socket errors, scanner crashes). Only a successful scan or definitive access loss may change the migration state, its call sites or the tracking Issue; a transient failure records the failed attempt and degrades only observation health - no state demotion, no GitHub comment, no reopened Issue. A failed merge-SHA lookup with a transient error now leaves the migration at `merged_unverified` instead of flipping it to `unverifiable`.
 - A tracking-Issue write failure caused by access loss now logs a hint naming the missing `issues: write` permission instead of failing silently.
+- Rate-limited 403 responses (GitHub primary and secondary rate limits) are classified as `transient`, not `access_lost`, so throttling cannot demote migrations or reopen Issues.
 
 ### Fixed
 

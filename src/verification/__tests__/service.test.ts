@@ -1036,6 +1036,22 @@ describe('classifyFailure', () => {
     );
   });
 
+  it('treats rate-limited 403 responses as transient, not access loss', () => {
+    expect(
+      classifyFailure(
+        Object.assign(new Error('API rate limit exceeded for 1.2.3.4'), { status: 403 }),
+      ),
+    ).toBe('transient');
+    expect(
+      classifyFailure(
+        Object.assign(new Error('You have exceeded a secondary rate limit.'), {
+          status: 403,
+          response: { status: 403 },
+        }),
+      ),
+    ).toBe('transient');
+  });
+
   it('maps consecutive failure counts to observation health', () => {
     expect(healthAfterFailures(0)).toBe('fresh');
     expect(healthAfterFailures(1)).toBe('fresh');
