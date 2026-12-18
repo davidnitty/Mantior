@@ -38,6 +38,33 @@ describe('MantiorConfigSchema', () => {
     }
   });
 
+  it('defaults verification.issue_tracking to true when the block is present', () => {
+    const result = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      verification: {},
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.config.verification?.issue_tracking).toBe(true);
+    }
+  });
+
+  it('accepts verification.issue_tracking: false and leaves verification optional', () => {
+    const enabled = validateConfig({
+      api: { name: 'a', spec: 's', reference_url: 'r' },
+      verification: { issue_tracking: false },
+    });
+    expect(enabled.ok).toBe(true);
+    if (enabled.ok) {
+      expect(enabled.config.verification?.issue_tracking).toBe(false);
+    }
+    const absent = validateConfig({ api: { name: 'a', spec: 's', reference_url: 'r' } });
+    expect(absent.ok).toBe(true);
+    if (absent.ok) {
+      expect(absent.config.verification).toBeUndefined();
+    }
+  });
+
   it('rejects extra top-level keys (strict mode)', () => {
     const result = validateConfig({
       api: { name: 'a', spec: 's', reference_url: 'r' },

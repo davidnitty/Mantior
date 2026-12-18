@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import Table from 'cli-table3';
 
+import { formatCost, formatHours } from '../economics/migration-tax';
 import { MantiorDatabase } from '../state/database';
 import { getVersion } from '../version';
 
@@ -11,9 +12,10 @@ export interface StatusOptions {
 export function statusCommand(options: StatusOptions): void {
   const db = MantiorDatabase.getInstance();
   const summary = db.getStatusSummary();
+  const funnel = db.getMigrationFunnel();
 
   if (options.json) {
-    console.log(JSON.stringify(summary, null, 2));
+    console.log(JSON.stringify({ ...summary, migrationFunnel: funnel }, null, 2));
     return;
   }
 
@@ -44,5 +46,23 @@ export function statusCommand(options: StatusOptions): void {
         `  Latest scan: ${summary.latestScan.status} · ${summary.latestScan.duration.toFixed(1)}s · ${summary.latestScan.changes_detected} change(s)`,
       ),
     );
+  }
+
+  if (funnel.length > 0) {
+    console.log(chalk.blue('\n🔁 Migration funnel (verified is the only realised stage)\n'));
+    const funnelTable = new Table({
+      head: ['State', 'Migrations', 'Est. hours', 'Est. cost'],
+      style: { head: ['cyan'] },
+      colWidths: [22, 12, 12, 24],
+    });
+    for (const row of funnel) {
+      funnelTable.push([
+        row.state.replace(/_/g, ' '),
+        String(row.count),
+        formatHours(row.hours),
+        formatCost(row.cost, row.currency),
+      ]);
+    }
+    console.log(funnelTable.toString());
   }
 }

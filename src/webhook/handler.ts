@@ -4,6 +4,10 @@ import express from 'express';
 
 import { logger } from '../logger';
 import { Orchestrator } from '../orchestrator';
+import {
+  triggerAbandonedMigration,
+  triggerMergedVerification,
+} from '../verification/webhook-trigger';
 import { getVersion } from '../version';
 
 import { webhookRateLimiter } from './rate-limit';
@@ -158,15 +162,60 @@ function handlePushEvent(payload: Record<string, unknown>): void {
   void runBackgroundScan(repo);
 }
 
-function handlePullRequestEvent(payload: Record<string, unknown>): void {
-  const repo = stringField(payload, ['repository', 'full_name']) ?? 'unknown';
-  const action = stringField(payload, ['action']) ?? 'unknown';
+/** The facts the closed-pull_request flow needs, extracted from a webhook payload. */
+export interface ClosedPullRequestEvent {
+  /** The repository slug (owner/repo). */
+  repo: string;
+  prNumber: number;
+  merged: boolean;
+  /** The merge commit SHA, when GitHub reported one. */
+  mergeSha?: string;
+}
+
+/**
+ * Extract a closed pull request from a pull_request webhook payload. Returns
+ * undefined for any other action or a payload without a repository/number, so
+ * a malformed delivery is ignored instead of acting on the wrong thing.
+ */
+export function extractClosedPullRequest(
+  payload: Record<string, unknown>,
+): ClosedPullRequestEvent | undefined {
+  if (stringField(payload, ['action']) !== 'closed') {
+    return undefined;
+  }
+  const repo = stringField(payload, ['repository', 'full_name']);
   const prNumber = numberField(payload, ['pull_request', 'number']);
-  const merged = boolField(payload, ['pull_request', 'merged']);
+  if (repo === undefined || prNumber === undefined) {
+    return undefined;
+  }
+  const mergeSha = stringField(payload, ['pull_request', 'merge_commit_sha']);
+  return {
+    repo,
+    prNumber,
+    merged: boolField(payload, ['pull_request', 'merged']),
+    mergeSha: mergeSha === undefined || mergeSha === '' ? undefined : mergeSha,
+  };
+}
 
-  logger.debug({ repo, action, prNumber, merged }, 'Pull request event received');
+function handlePullRequestEvent(payload: Record<string, unknown>): void {
+  const closed = extractClosedPullRequest(payload);
+  if (closed === undefined) {
+    const repo = stringField(payload, ['repository', 'full_name']) ?? 'unknown';
+    const action = stringField(payload, ['action']) ?? 'unknown';
+    logger.debug({ repo, action }, 'Pull request event received');
+    return;
+  }
 
-  if (action === 'closed' && merged) {
+  logger.debug(
+    { repo: closed.repo, action: 'closed', prNumber: closed.prNumber, merged: closed.merged },
+    'Pull request event received',
+  );
+
+  if (closed.merged) {
+    // Closed-loop verification: re-scan the merge commit and update the
+    // migration's tracking Issue. Read-only and fire-and-forget.
+    void triggerMergedVerification(closed.repo, closed.prNumber, closed.mergeSha);
+
     const pullRequest = asRecord(payload.pull_request);
     const fileNames = asRecordList(pullRequest.files)
       .map(file => stringField(file, ['filename']) ?? '')
@@ -174,11 +223,13 @@ function handlePullRequestEvent(payload: Record<string, unknown>): void {
     const specFiles = fileNames.filter(name => name.includes('spec') || name.includes('openapi'));
     if (specFiles.length > 0) {
       logger.info(
-        { repo, prNumber, specFiles: specFiles.length },
+        { repo: closed.repo, prNumber: closed.prNumber, specFiles: specFiles.length },
         'Spec changes merged, triggering scan',
       );
-      void runBackgroundScan(repo);
+      void runBackgroundScan(closed.repo);
     }
+  } else {
+    void triggerAbandonedMigration(closed.repo, closed.prNumber);
   }
 }
 

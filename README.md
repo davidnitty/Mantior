@@ -1,6 +1,6 @@
 # 🛡️ Mantior
 
-**Self-Maintaining REST & GraphQL APIs.** Ship breaking changes without breaking customers. Mantior automatically migrates downstream code.
+**See your API's blast radius before you ship.** Mantior maps who still calls your changing API, opens the migration PRs, and verifies them after merge. Ship breaking changes with **verified API migrations** — not just merged PRs.
 
 [![CI](https://github.com/davidnitty/Mantior/actions/workflows/ci.yml/badge.svg)](https://github.com/davidnitty/Mantior/actions/workflows/ci.yml)
 
@@ -30,7 +30,10 @@ mantior scan
 # 5. Fix and open PRs
 mantior fix
 
-# 6. Monitor
+# 6. After PRs merge, re-scan the merged commit and update the tracking Issues
+mantior verify
+
+# 7. Monitor (scan stats + the migration funnel)
 mantior status
 ```
 
@@ -52,7 +55,8 @@ docker run --rm \
 | `mantior validate` | Validate your config |
 | `mantior scan` | Find breaking changes (read-only) |
 | `mantior fix` | Fix + open PRs (`--dry-run`, `--no-pr`, `--json`) |
-| `mantior status` | Historical metrics from SQLite |
+| `mantior verify` | Re-scan after merge: HEAD re-check and tracking-Issue update (`--repo`, `--pr`, `--sha`, `--json`) |
+| `mantior status` | Historical metrics from SQLite + the migration funnel |
 | `mantior logs` | Recent activity (`--tail N`, `--json`) |
 | `mantior autonomy` | Set/view autonomy level 1–5 + decision audit (`--list`, `--set`, `--logs`, `--export`) |
 | `mantior rollback` | Undo the PRs Mantior opened (`--dry-run`, `--scan`, `--pr`, `--repo`) |
@@ -174,6 +178,9 @@ economics:
   engineer_hourly_cost: 100       # fully-loaded hourly cost of one engineer
   currency: "USD"
 
+verification:
+  issue_tracking: true            # open a tracking Issue per migration PR (default)
+
 mappings:
   - old_path: "response.body.amount"
     new_path: "response.body.amount_cents"
@@ -193,13 +200,52 @@ asks: **how bad is this, and what does it save?**
   the fixer's confidence. The pull request lists every factor and its points,
   and names the inputs Mantior does not have yet (runtime traffic, test
   coverage, deprecation deadline) instead of counting them as zero.
-- **Migration tax avoided** - the engineering time and cost the run avoids,
-  from the `economics` block below. The number says *avoided if the pull
-  requests are merged*; it is never money already saved.
+- **Migration tax, staged** - the engineering time and cost of the proposed
+  migrations, from the `economics` block below. It is a funnel, not a claim:
+  `proposed` when the PR opens, `merged` when it merges, `verified` only after
+  a post-merge re-scan confirms every proposed call site is gone. The PR body
+  and `mantior fix` label it **proposed**; `verified` is the number that counts.
 
-`mantior fix` prints the risk score and the estimate, `mantior fix --json` returns
-both, and the metrics are on `/metrics`: `mantior_migration_risk_score`,
-`mantior_migration_tax_hours_total`, `mantior_migration_tax_cost_total`.
+`mantior fix` prints the risk score and the proposed tax, `mantior fix --json`
+returns both, and the metrics are on `/metrics`:
+`mantior_migration_risk_score{repo}` (gauge: the last run's run-level score,
+stamped on each affected repository), `mantior_migration_tax_hours_total{state}` and
+`mantior_migration_tax_cost_total{state,currency}` (cumulative attainment
+of `proposed`, `merged`, `verified`), plus the database-derived gauges
+`mantior_migration_funnel_count{state}` and
+`mantior_migration_funnel_hours{state}`.
+
+## The verification loop
+
+Merged is not the same as correct. When Mantior opens a migration PR it records
+the intent in SQLite: the pull request, the breaking changes, and a
+**fingerprint** for every call site the PR proposes to remove (repository,
+file, call kind, target, enclosing symbol, change identity — never the line
+number, so a moved call site is still the same call site). A tracking Issue
+opens on the consumer repository with the same call sites.
+
+- **On merge** (`pull_request` webhook, `closed` + `merged`), Mantior fetches
+  the **merge commit** by SHA in an ephemeral clone, re-scans it and checks
+  every proposed fingerprint. If all are gone the migration is **verified**;
+  if some remain it is **partial** and the Issue lists them; if the clone or
+  scan fails it is **unverifiable** — silence is never treated as success. The
+  merge commit is never replaced by the default branch.
+- **On demand** (`mantior verify`), Mantior re-scans the current `HEAD` of each
+  consumer with settled migrations. A verified call site that reappears is a
+  **regression** and reopens the Issue; a partial or unverifiable site that is
+  gone is promoted to **verified**. A repository that can no longer be read
+  becomes **unverifiable** instead of staying advertised as clean.
+- **On close without merge**, the migration is marked **abandoned**.
+- The Issue closes only when every proposed call site is verified — a
+  repository with 12 call sites where 10 were fixed stays **partial** — and a
+  tracking Issue shared by overlapping PRs closes only when all of them are
+  settled. Issues are deduplicated by fingerprint so a re-scan never floods
+  the tracker.
+- Verification is **read-only**: it clones, scans, updates the database and the
+  Issue. It never edits code and never opens pull requests.
+
+Set `verification.issue_tracking: false` in `mantior.yaml` to keep the
+lifecycle in SQLite without opening Issues.
 
 ## Security
 
@@ -239,6 +285,13 @@ GitHub Enterprise, GitLab and Bitbucket Cloud behind one `PlatformClient` seam.
 See [docs/resume-map.md](docs/resume-map.md).
 
 **v1.4 — config schema + watcher.** `mantior.yaml` is now defined by a Zod schema (`src/config/schema.ts`). `mantior validate` reports structured errors with field paths and a `--json` mode. `mantior server --watch` polls the config and reloads without restarting; invalid edits keep the previous good config, so an in-progress save never crashes a long-running daemon.
+
+**v1.5 — visible and verified.** The migration graph, risk score and staged
+migration-tax funnel turn a run into a blast-radius report; the closed-loop
+verification re-scans the merged commit and HEAD to prove each migration
+actually landed. Positioning: *see your API's blast radius before you ship* →
+*verified API migrations*. Next: org-scoped `mantior discover --org` to
+automate consumer onboarding.
 
 **v2 — reach.** Real OpenTelemetry SDK. Azure DevOps now joins the `PlatformClient` seam, so GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud and Azure DevOps all run the same pipeline.
 

@@ -4,6 +4,8 @@ import { logger } from '../logger';
 
 import type {
   CIResult,
+  CreateIssueInput,
+  IssueInfo,
   OpenPullRequestInput,
   OpenedPullRequest,
   PlatformClient,
@@ -254,6 +256,39 @@ export class GitHubClient implements PlatformClient {
       owner: ref.owner,
       repo: ref.repo,
       ref: `heads/${branch}`,
+    });
+  }
+
+  async createIssue(input: CreateIssueInput): Promise<IssueInfo> {
+    const { data } = await this.octokit.issues.create({
+      owner: input.ref.owner,
+      repo: input.ref.repo,
+      title: input.title,
+      body: input.body,
+      labels: input.labels,
+    });
+    return {
+      number: data.number,
+      url: data.html_url,
+      state: data.state === 'closed' ? 'closed' : 'open',
+    };
+  }
+
+  async commentOnIssue(ref: RepoRef, number: number, body: string): Promise<void> {
+    await this.octokit.issues.createComment({
+      owner: ref.owner,
+      repo: ref.repo,
+      issue_number: number,
+      body,
+    });
+  }
+
+  async setIssueState(ref: RepoRef, number: number, state: 'open' | 'closed'): Promise<void> {
+    await this.octokit.issues.update({
+      owner: ref.owner,
+      repo: ref.repo,
+      issue_number: number,
+      state,
     });
   }
 

@@ -14,6 +14,7 @@ import {
   setupServerCommand,
   setupStatusCommand,
   setupValidateCommand,
+  setupVerifyCommand,
 } from './cli/commands';
 import { initTracing } from './tracing';
 
@@ -29,6 +30,7 @@ setupValidateCommand(program);
 setupAutonomyCommand(program);
 setupScanCommand(program);
 setupFixCommand(program);
+setupVerifyCommand(program);
 setupStatusCommand(program);
 setupLogsCommand(program);
 setupRollbackCommand(program);
