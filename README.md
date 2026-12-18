@@ -227,14 +227,25 @@ opens on the consumer repository with the same call sites.
 - **On merge** (`pull_request` webhook, `closed` + `merged`), Mantior fetches
   the **merge commit** by SHA in an ephemeral clone, re-scans it and checks
   every proposed fingerprint. If all are gone the migration is **verified**;
-  if some remain it is **partial** and the Issue lists them; if the clone or
-  scan fails it is **unverifiable** — silence is never treated as success. The
-  merge commit is never replaced by the default branch.
+  if some remain it is **partial** and the Issue lists them. Definitive access
+  loss (401/403/404, authentication failure, repository gone) makes it
+  **unverifiable** — silence is never treated as success. The merge commit is
+  never replaced by the default branch.
 - **On demand** (`mantior verify`), Mantior re-scans the current `HEAD` of each
   consumer with settled migrations. A verified call site that reappears is a
   **regression** and reopens the Issue; a partial or unverifiable site that is
-  gone is promoted to **verified**. A repository that can no longer be read
-  becomes **unverifiable** instead of staying advertised as clean.
+  gone is promoted to **verified**. Definitive access loss becomes
+  **unverifiable** instead of staying advertised as clean.
+- **Transient failures are an observation problem, not a code-state change.**
+  A 5xx, a 429, a timeout or a crashed scanner says nothing about the code, so
+  a transient failure never demotes a migration, never touches its call sites
+  and never comments on or reopens the Issue. Instead it increments
+  `consecutive_failures` and degrades **observation health**: `fresh` (0-1
+  failures), `stale` (2-4) and `unreachable` (5+, or immediately on definitive
+  access loss). A successful scan resets the counter, restores `fresh` and
+  stamps `last_successful_scan_at`. The two axes are separate on purpose:
+  "we could not observe this" is not the same claim as "this migration broke",
+  and a flapping Issue on a customer's tracker is worse than saying so plainly.
 - **On close without merge**, the migration is marked **abandoned**.
 - The Issue closes only when every proposed call site is verified — a
   repository with 12 call sites where 10 were fixed stays **partial** — and a
@@ -247,10 +258,17 @@ opens on the consumer repository with the same call sites.
 Set `verification.issue_tracking: false` in `mantior.yaml` to keep the
 lifecycle in SQLite without opening Issues.
 
+`mantior verify --json` reports `observationHealth`, `consecutiveFailures` and
+`lastSuccessfulScanAt` per migration, and the text output shows observation
+health when it is not `fresh`. The metrics expose the same split:
+`mantior_verification_observation_health{repo,state="fresh|stale|unreachable"}`
+and `mantior_verification_last_success_timestamp_seconds{repo}`.
+
 ## Security
 
 - GitHub webhooks are **HMAC-SHA256 verified** (constant-time) — fail-closed in production (`GITHUB_WEBHOOK_SECRET`).
-- GitHub App permissions are least-privilege: `contents: read` + `pull_requests: write`.
+- GitHub App permissions are least-privilege: `contents: read`, `pull_requests: write` and `issues: write`. The tracking Issue lifecycle is best-effort: without `issues: write` verification still records every state in SQLite, and the missing permission is logged as a warning naming `issues: write`.
+- **Supply chain** — every published npm version is built in GitHub Actions and published with provenance: the package carries **npm publish attestations** and **SLSA provenance v1** on the registry. Container images are built for `linux/amd64` and `linux/arm64` and published to GHCR under **one multi-arch manifest digest**, so the version tags (`1.5.0`, `1.5`, `latest`, `sha-…`) all resolve to the same image.
 - **No consumer source code is stored** — clones are ephemeral temp dirs, cleaned up after each run.
 - **Nothing hangs forever** — every consumer operation runs under a timeout, and a timeout fails that consumer loudly instead of stalling the run.
 - **Nothing floods a consumer** — the pull requests one repository may receive, and the approval actions one approver may make, are capped.

@@ -109,6 +109,13 @@ export interface ConsumerRecord {
 export type MigrationProtocol = 'rest' | 'graphql';
 
 /**
+ * How recently Mantior could observe a migration's code. Kept separate from
+ * what it knows about the code (the migration state): a transient clone or
+ * scan failure degrades observation health without touching the state.
+ */
+export type ObservationHealth = 'fresh' | 'stale' | 'unreachable';
+
+/**
  * One migration: the intent recorded when a pull request opens, tracked until
  * the call sites it targets are verified gone from the consumer.
  */
@@ -140,6 +147,12 @@ export interface MigrationRecord {
   merged_at?: string;
   verified_at?: string;
   last_checked_sha?: string;
+  /** ISO timestamp of the last verification scan that completed successfully. */
+  last_successful_scan_at?: string;
+  /** Consecutive failed observation attempts since the last successful scan. */
+  consecutive_failures: number;
+  /** Observation freshness - degrades on transient failures, never state. */
+  observation_health: ObservationHealth;
 }
 
 /** One call site of a migration, identified by its line-independent fingerprint. */
@@ -203,6 +216,9 @@ export interface MigrationPatch {
   merged_at?: string | null;
   verified_at?: string | null;
   last_checked_sha?: string | null;
+  last_successful_scan_at?: string | null;
+  consecutive_failures?: number;
+  observation_health?: ObservationHealth;
 }
 
 export interface MigrationSitePatch {
@@ -422,7 +438,11 @@ export class MantiorDatabase {
         updated_at TEXT NOT NULL,
         merged_at TEXT,
         verified_at TEXT,
-        last_checked_sha TEXT
+        last_checked_sha TEXT,
+        last_successful_scan_at TEXT,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        observation_health TEXT NOT NULL DEFAULT 'fresh'
+          CHECK (observation_health IN ('fresh', 'stale', 'unreachable'))
       );
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_migrations_repo_pr ON migrations(repo_slug, pr_number);
@@ -458,6 +478,17 @@ export class MantiorDatabase {
     this.tryAddColumn('scans', 'config_hash', "TEXT DEFAULT ''");
     this.tryAddColumn('prs', 'changes', "TEXT DEFAULT '[]'");
     this.tryAddColumn('prs', 'platform', "TEXT DEFAULT 'github'");
+    // Observation health (v1.5.1): separate from the migration state.
+    this.tryAddColumn('migrations', 'last_successful_scan_at', 'TEXT');
+    this.tryAddColumn('migrations', 'consecutive_failures', 'INTEGER NOT NULL DEFAULT 0');
+    this.tryAddColumn('migrations', 'observation_health', "TEXT NOT NULL DEFAULT 'fresh'");
+    // Warm databases: a settled migration's last state change came from a
+    // successful scan, so seed its observation clock from that timestamp.
+    this.db.exec(
+      'UPDATE migrations SET last_successful_scan_at = updated_at ' +
+        'WHERE last_successful_scan_at IS NULL ' +
+        "AND state IN ('verified', 'partial', 'regression')",
+    );
   }
 
   private tryAddColumn(table: string, column: string, definition: string): void {
@@ -986,6 +1017,9 @@ const MIGRATION_PATCH_COLUMNS = [
   'merged_at',
   'verified_at',
   'last_checked_sha',
+  'last_successful_scan_at',
+  'consecutive_failures',
+  'observation_health',
 ] as const;
 
 const MIGRATION_SITE_PATCH_COLUMNS = [
@@ -1002,6 +1036,10 @@ function nullableString(value: unknown): string | undefined {
 
 function nullableNumber(value: unknown): number | undefined {
   return value === null || value === undefined ? undefined : Number(value);
+}
+
+function toObservationHealth(value: unknown): ObservationHealth {
+  return value === 'stale' || value === 'unreachable' ? value : 'fresh';
 }
 
 function rowToMigration(row: Record<string, unknown>): MigrationRecord {
@@ -1030,6 +1068,9 @@ function rowToMigration(row: Record<string, unknown>): MigrationRecord {
     merged_at: nullableString(row.merged_at),
     verified_at: nullableString(row.verified_at),
     last_checked_sha: nullableString(row.last_checked_sha),
+    last_successful_scan_at: nullableString(row.last_successful_scan_at),
+    consecutive_failures: Number(row.consecutive_failures ?? 0),
+    observation_health: toObservationHealth(row.observation_health),
   };
 }
 
