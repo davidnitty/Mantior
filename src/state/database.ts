@@ -6,6 +6,8 @@ import Database from 'better-sqlite3';
 
 import { logger } from '../logger';
 import type { PlatformKind } from '../platforms/platform';
+import type { CallSiteKind } from '../verification/fingerprint';
+import type { CallSiteState, MigrationState } from '../verification/state';
 
 // ──────────────────────────────────────────────
 // TYPES
@@ -102,6 +104,122 @@ export interface ConsumerRecord {
   call_sites_found: number;
   pr_opened: boolean;
   pr_url?: string;
+}
+
+export type MigrationProtocol = 'rest' | 'graphql';
+
+/**
+ * One migration: the intent recorded when a pull request opens, tracked until
+ * the call sites it targets are verified gone from the consumer.
+ */
+export interface MigrationRecord {
+  id: number;
+  /** The consumer repository URL as written in mantior.yaml. */
+  repo: string;
+  /** The normalized slug (owner/repo) used to match platform webhooks. */
+  repo_slug: string;
+  platform: PlatformKind;
+  language: string;
+  protocol: MigrationProtocol;
+  pr_number: number;
+  pr_url: string;
+  branch: string;
+  base_branch: string;
+  /** JSON array of the BreakingChange objects the migration targets. */
+  changes: string;
+  state: MigrationState;
+  merge_sha?: string;
+  issue_number?: number;
+  issue_url?: string;
+  estimated_hours: number;
+  estimated_cost: number;
+  currency: string;
+  detail?: string;
+  created_at: string;
+  updated_at: string;
+  merged_at?: string;
+  verified_at?: string;
+  last_checked_sha?: string;
+}
+
+/** One call site of a migration, identified by its line-independent fingerprint. */
+export interface MigrationSiteRecord {
+  id: number;
+  migration_id: number;
+  fingerprint: string;
+  repo: string;
+  file_path: string;
+  kind: CallSiteKind;
+  target: string;
+  enclosing_symbol?: string;
+  /** Display hint only - never part of the identity or of verification. */
+  line?: number;
+  state: CallSiteState;
+  detail?: string;
+  updated_at: string;
+  verified_at?: string;
+}
+
+export interface InsertMigration {
+  repo: string;
+  repo_slug: string;
+  platform: PlatformKind;
+  language: string;
+  protocol: MigrationProtocol;
+  pr_number: number;
+  pr_url: string;
+  branch: string;
+  base_branch: string;
+  changes: string;
+  state?: MigrationState;
+  estimated_hours: number;
+  estimated_cost: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InsertMigrationSite {
+  fingerprint: string;
+  repo: string;
+  file_path: string;
+  kind: CallSiteKind;
+  target: string;
+  enclosing_symbol?: string;
+  line?: number;
+  state: CallSiteState;
+  detail?: string;
+  updated_at: string;
+  verified_at?: string;
+}
+
+export interface MigrationPatch {
+  state?: MigrationState;
+  merge_sha?: string | null;
+  issue_number?: number | null;
+  issue_url?: string | null;
+  detail?: string | null;
+  updated_at?: string;
+  merged_at?: string | null;
+  verified_at?: string | null;
+  last_checked_sha?: string | null;
+}
+
+export interface MigrationSitePatch {
+  state?: CallSiteState;
+  detail?: string | null;
+  updated_at?: string;
+  verified_at?: string | null;
+  line?: number | null;
+}
+
+/** One row of the migration funnel: count, hours and cost per state. */
+export interface MigrationFunnelRow {
+  state: MigrationState;
+  currency: string;
+  count: number;
+  hours: number;
+  cost: number;
 }
 
 export interface StatusSummary {
@@ -279,6 +397,59 @@ export class MantiorDatabase {
       CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp);
       CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action);
       CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id);
+
+      CREATE TABLE IF NOT EXISTS migrations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo TEXT NOT NULL,
+        repo_slug TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'github',
+        language TEXT NOT NULL DEFAULT 'typescript',
+        protocol TEXT NOT NULL DEFAULT 'rest',
+        pr_number INTEGER NOT NULL,
+        pr_url TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        base_branch TEXT NOT NULL,
+        changes TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'proposed',
+        merge_sha TEXT,
+        issue_number INTEGER,
+        issue_url TEXT,
+        estimated_hours REAL NOT NULL DEFAULT 0,
+        estimated_cost REAL NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        detail TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        merged_at TEXT,
+        verified_at TEXT,
+        last_checked_sha TEXT
+      );
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_migrations_repo_pr ON migrations(repo_slug, pr_number);
+      CREATE INDEX IF NOT EXISTS idx_migrations_state ON migrations(state);
+      CREATE INDEX IF NOT EXISTS idx_migrations_repo_slug ON migrations(repo_slug);
+
+      CREATE TABLE IF NOT EXISTS migration_sites (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        migration_id INTEGER NOT NULL,
+        fingerprint TEXT NOT NULL,
+        repo TEXT NOT NULL,
+        file_path TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        enclosing_symbol TEXT,
+        line INTEGER,
+        state TEXT NOT NULL DEFAULT 'proposed',
+        detail TEXT,
+        updated_at TEXT NOT NULL,
+        verified_at TEXT,
+        UNIQUE(migration_id, fingerprint),
+        FOREIGN KEY (migration_id) REFERENCES migrations(id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_migration_sites_migration ON migration_sites(migration_id);
+      CREATE INDEX IF NOT EXISTS idx_migration_sites_fingerprint ON migration_sites(fingerprint);
+      CREATE INDEX IF NOT EXISTS idx_migration_sites_state ON migration_sites(state);
     `);
   }
 
@@ -630,11 +801,254 @@ export class MantiorDatabase {
       .all(limit) as unknown as PRRecord[];
   }
 
+  // ──────────────────────────────────────────────
+  // MIGRATIONS (closed-loop verification)
+  // ──────────────────────────────────────────────
+
+  /**
+   * Record the migration intent when a pull request opens, together with the
+   * call sites it proposes to remove. Idempotent on (repo_slug, pr_number):
+   * a re-scan or a replayed run returns the existing migration instead of
+   * flooding the tracker.
+   */
+  recordMigration(
+    migration: InsertMigration,
+    sites: readonly InsertMigrationSite[],
+  ): { id: number; created: boolean } {
+    const existing = this.getMigrationByPr(migration.repo_slug, migration.pr_number);
+    if (existing) {
+      return { id: existing.id, created: false };
+    }
+    const insertMigration = this.db.prepare(
+      `INSERT INTO migrations (
+         repo, repo_slug, platform, language, protocol, pr_number, pr_url, branch, base_branch,
+         changes, state, estimated_hours, estimated_cost, currency, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insertSite = this.db.prepare(
+      `INSERT OR IGNORE INTO migration_sites (
+         migration_id, fingerprint, repo, file_path, kind, target, enclosing_symbol, line,
+         state, detail, updated_at, verified_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const run = this.db.transaction((): number => {
+      const info = insertMigration.run(
+        migration.repo,
+        migration.repo_slug,
+        migration.platform,
+        migration.language,
+        migration.protocol,
+        migration.pr_number,
+        migration.pr_url,
+        migration.branch,
+        migration.base_branch,
+        migration.changes,
+        migration.state ?? 'proposed',
+        migration.estimated_hours,
+        migration.estimated_cost,
+        migration.currency,
+        migration.created_at,
+        migration.updated_at,
+      );
+      const id = Number(info.lastInsertRowid);
+      for (const site of sites) {
+        insertSite.run(
+          id,
+          site.fingerprint,
+          site.repo,
+          site.file_path,
+          site.kind,
+          site.target,
+          site.enclosing_symbol ?? null,
+          site.line ?? null,
+          site.state,
+          site.detail ?? null,
+          site.updated_at,
+          site.verified_at ?? null,
+        );
+      }
+      return id;
+    });
+    return { id: run(), created: true };
+  }
+
+  getMigration(id: number): MigrationRecord | undefined {
+    const row = this.db.prepare('SELECT * FROM migrations WHERE id = ?').get(id) as
+      Record<string, unknown> | undefined;
+    return row === undefined ? undefined : rowToMigration(row);
+  }
+
+  /** Look a migration up the way a webhook does: repository slug plus PR number. */
+  getMigrationByPr(repoSlug: string, prNumber: number): MigrationRecord | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM migrations WHERE repo_slug = ? AND pr_number = ?')
+      .get(repoSlug, prNumber) as Record<string, unknown> | undefined;
+    return row === undefined ? undefined : rowToMigration(row);
+  }
+
+  getMigrationSites(migrationId: number): MigrationSiteRecord[] {
+    const rows = this.db
+      .prepare(
+        'SELECT * FROM migration_sites WHERE migration_id = ? ORDER BY file_path, fingerprint',
+      )
+      .all(migrationId) as unknown as Array<Record<string, unknown>>;
+    return rows.map(rowToMigrationSite);
+  }
+
+  /** Migrations, optionally filtered by repository slug and/or state. */
+  listMigrations(
+    filter: { repoSlug?: string; states?: readonly MigrationState[] } = {},
+  ): MigrationRecord[] {
+    const conditions: string[] = [];
+    const args: string[] = [];
+    if (filter.repoSlug !== undefined) {
+      conditions.push('repo_slug = ?');
+      args.push(filter.repoSlug);
+    }
+    if (filter.states !== undefined && filter.states.length > 0) {
+      conditions.push('state IN (' + filter.states.map(() => '?').join(', ') + ')');
+      args.push(...filter.states);
+    }
+    const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
+    const rows = this.db
+      .prepare('SELECT * FROM migrations ' + where + ' ORDER BY updated_at DESC')
+      .all(...args) as unknown as Array<Record<string, unknown>>;
+    return rows.map(rowToMigration);
+  }
+
+  updateMigration(id: number, patch: MigrationPatch): void {
+    this.updateRow('migrations', MIGRATION_PATCH_COLUMNS, id, patch);
+  }
+
+  updateMigrationSite(id: number, patch: MigrationSitePatch): void {
+    this.updateRow('migration_sites', MIGRATION_SITE_PATCH_COLUMNS, id, patch);
+  }
+
+  /** Counts, estimated hours and estimated cost of migrations, per current state. */
+  getMigrationFunnel(): MigrationFunnelRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT state, currency, COUNT(*) AS count, COALESCE(SUM(estimated_hours), 0) AS hours,
+                COALESCE(SUM(estimated_cost), 0) AS cost
+         FROM migrations GROUP BY state, currency ORDER BY state`,
+      )
+      .all() as unknown as Array<Record<string, unknown>>;
+    return rows.map(row => ({
+      state: String(row.state) as MigrationState,
+      currency: String(row.currency),
+      count: Number(row.count),
+      hours: Number(row.hours),
+      cost: Number(row.cost),
+    }));
+  }
+
+  /** Parameterized UPDATE over a whitelisted set of columns; undefined values are skipped. */
+  private updateRow(
+    table: 'migrations' | 'migration_sites',
+    columns: readonly string[],
+    id: number,
+    patch: MigrationPatch | MigrationSitePatch,
+  ): void {
+    const values = patch as Record<string, unknown>;
+    const assignments: string[] = [];
+    const args: Array<string | number | null> = [];
+    for (const column of columns) {
+      const value = values[column];
+      if (value === undefined) {
+        continue;
+      }
+      assignments.push(column + ' = ?');
+      args.push(value as string | number | null);
+    }
+    if (assignments.length === 0) {
+      return;
+    }
+    args.push(id);
+    this.db
+      .prepare('UPDATE ' + table + ' SET ' + assignments.join(', ') + ' WHERE id = ?')
+      .run(...args);
+  }
+
   private getLatestErrors(limit: number): ErrorRecord[] {
     return this.db
       .prepare('SELECT * FROM errors ORDER BY timestamp DESC LIMIT ?')
       .all(limit) as unknown as ErrorRecord[];
   }
+}
+
+const MIGRATION_PATCH_COLUMNS = [
+  'state',
+  'merge_sha',
+  'issue_number',
+  'issue_url',
+  'detail',
+  'updated_at',
+  'merged_at',
+  'verified_at',
+  'last_checked_sha',
+] as const;
+
+const MIGRATION_SITE_PATCH_COLUMNS = [
+  'state',
+  'detail',
+  'updated_at',
+  'verified_at',
+  'line',
+] as const;
+
+function nullableString(value: unknown): string | undefined {
+  return value === null || value === undefined ? undefined : String(value);
+}
+
+function nullableNumber(value: unknown): number | undefined {
+  return value === null || value === undefined ? undefined : Number(value);
+}
+
+function rowToMigration(row: Record<string, unknown>): MigrationRecord {
+  return {
+    id: Number(row.id),
+    repo: String(row.repo),
+    repo_slug: String(row.repo_slug),
+    platform: String(row.platform) as PlatformKind,
+    language: String(row.language),
+    protocol: String(row.protocol) === 'graphql' ? 'graphql' : 'rest',
+    pr_number: Number(row.pr_number),
+    pr_url: String(row.pr_url),
+    branch: String(row.branch),
+    base_branch: String(row.base_branch),
+    changes: String(row.changes),
+    state: String(row.state) as MigrationState,
+    merge_sha: nullableString(row.merge_sha),
+    issue_number: nullableNumber(row.issue_number),
+    issue_url: nullableString(row.issue_url),
+    estimated_hours: Number(row.estimated_hours),
+    estimated_cost: Number(row.estimated_cost),
+    currency: String(row.currency),
+    detail: nullableString(row.detail),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    merged_at: nullableString(row.merged_at),
+    verified_at: nullableString(row.verified_at),
+    last_checked_sha: nullableString(row.last_checked_sha),
+  };
+}
+
+function rowToMigrationSite(row: Record<string, unknown>): MigrationSiteRecord {
+  return {
+    id: Number(row.id),
+    migration_id: Number(row.migration_id),
+    fingerprint: String(row.fingerprint),
+    repo: String(row.repo),
+    file_path: String(row.file_path),
+    kind: String(row.kind) as CallSiteKind,
+    target: String(row.target),
+    enclosing_symbol: nullableString(row.enclosing_symbol),
+    line: nullableNumber(row.line),
+    state: String(row.state) as CallSiteState,
+    detail: nullableString(row.detail),
+    updated_at: String(row.updated_at),
+    verified_at: nullableString(row.verified_at),
+  };
 }
 
 function defaultDatabasePath(): string {

@@ -93,6 +93,11 @@ export const MantiorConfigSchema = z
           .default([]),
       })
       .optional(),
+    verification: z
+      .object({
+        issue_tracking: z.boolean().default(true),
+      })
+      .optional(),
   })
   .strict();
 

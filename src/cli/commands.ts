@@ -11,6 +11,11 @@ import { formatCost, formatHours } from '../economics/migration-tax';
 import { startHealthServer } from '../health-server';
 import { Orchestrator } from '../orchestrator';
 import { MantiorDatabase } from '../state/database';
+import {
+  MigrationService,
+  type HeadVerificationResult,
+  type VerificationReport,
+} from '../verification/service';
 import { getVersion } from '../version';
 
 import { autonomyCommand } from './autonomy-command';
@@ -98,6 +103,11 @@ economics:
   # Fully-loaded hourly cost of one engineer (used for the migration tax estimate).
   engineer_hourly_cost: 100
   currency: "USD"
+
+verification:
+  # Open a tracking Issue on the consumer repository for each migration PR.
+  # The Issue closes only after a post-merge re-scan confirms every call site is gone.
+  issue_tracking: true
 
 mappings:
   - old_path: "response.body.old_field"
@@ -392,7 +402,7 @@ export function setupFixCommand(program: Command): void {
         if (result.migrationTax && result.migrationTax.repositories > 0) {
           console.log(
             chalk.gray(
-              `  Estimated engineering time avoided (if the PRs merge): ${formatHours(result.migrationTax.hours)} (${formatCost(result.migrationTax.cost, result.migrationTax.currency)})`,
+              `  Migration tax (proposed): ${formatHours(result.migrationTax.hours)} (${formatCost(result.migrationTax.cost, result.migrationTax.currency)}) - verified only after the merged PR is re-scanned`,
             ),
           );
         }
@@ -439,6 +449,139 @@ export function setupFixCommand(program: Command): void {
         process.exit(1);
       }
     });
+}
+
+interface VerifyOptions {
+  config?: string;
+  repo?: string;
+  pr?: string;
+  sha?: string;
+  json?: boolean;
+}
+
+export function setupVerifyCommand(program: Command): void {
+  program
+    .command('verify')
+    .description('Re-scan migrations after merge (HEAD re-check) and update verification states')
+    .option('-c, --config <path>', 'Path to config file')
+    .option('--repo <slug>', 'Only verify migrations of this repository (owner/repo)')
+    .option(
+      '--pr <number>',
+      'Verify one merged pull request instead of the HEAD re-check (needs --repo)',
+    )
+    .option('--sha <sha>', 'The merge commit SHA for --pr (looked up when omitted)')
+    .option('--json', 'Output results in JSON format')
+    .action(async (options: VerifyOptions) => {
+      const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
+      try {
+        const security = loadConfig(configPath).security;
+        const db = MantiorDatabase.getInstance();
+        const service = new MigrationService({ db });
+
+        if (options.pr !== undefined) {
+          if (options.repo === undefined) {
+            console.error(chalk.red('--pr requires --repo <owner/repo>'));
+            process.exit(1);
+          }
+          const prNumber = Number.parseInt(options.pr, 10);
+          if (!Number.isInteger(prNumber)) {
+            console.error(chalk.red('--pr must be a pull request number'));
+            process.exit(1);
+          }
+          const report = await service.verifyMerged(options.repo, prNumber, options.sha, security);
+          if (options.json) {
+            console.log(JSON.stringify(report ?? null, null, 2));
+            return;
+          }
+          if (report === undefined) {
+            console.log(
+              chalk.yellow(
+                'No tracked migration for ' + options.repo + '#' + String(prNumber) + '.',
+              ),
+            );
+            return;
+          }
+          printVerificationReport(report);
+          return;
+        }
+
+        const repos =
+          options.repo !== undefined
+            ? [options.repo]
+            : [...new Set(db.listMigrations().map(migration => migration.repo_slug))];
+        if (repos.length === 0) {
+          console.log(
+            options.json
+              ? JSON.stringify({ repositories: [] }, null, 2)
+              : chalk.gray('No tracked migrations to verify yet.'),
+          );
+          return;
+        }
+
+        const results: HeadVerificationResult[] = [];
+        for (const repo of repos) {
+          results.push(await service.verifyHead(repo, security));
+        }
+        if (options.json) {
+          console.log(JSON.stringify({ repositories: results }, null, 2));
+          return;
+        }
+        for (const result of results) {
+          const at = result.sha === undefined ? '' : ' @ ' + result.sha.slice(0, 12);
+          console.log(chalk.blue('\n🔁 ' + result.repoSlug + at));
+          if (result.migrations.length === 0) {
+            console.log(chalk.gray('  No settled migrations to re-check.'));
+            continue;
+          }
+          for (const report of result.migrations) {
+            printVerificationReport(report, '  ');
+          }
+        }
+      } catch (error) {
+        console.log(
+          chalk.red(
+            'Verification failed: ' + (error instanceof Error ? error.message : String(error)),
+          ),
+        );
+        process.exit(1);
+      }
+    });
+}
+
+function printVerificationReport(report: VerificationReport, indent = ''): void {
+  const color =
+    report.state === 'verified'
+      ? chalk.green
+      : report.state === 'regression'
+        ? chalk.red
+        : chalk.yellow;
+  console.log(color(indent + 'PR #' + String(report.prNumber) + ': ' + report.state));
+  console.log(
+    chalk.gray(
+      indent +
+        '  verified ' +
+        String(report.verified) +
+        ' · partial ' +
+        String(report.partial) +
+        ' · regression ' +
+        String(report.regression) +
+        ' · unverifiable ' +
+        String(report.unverifiable) +
+        ' · detected ' +
+        String(report.detected),
+    ),
+  );
+  if (report.detail !== undefined) {
+    console.log(chalk.gray(indent + '  ' + report.detail));
+  }
+  for (const site of report.remaining.slice(0, 10)) {
+    const location =
+      site.line === undefined ? site.filePath : site.filePath + ':' + String(site.line);
+    console.log(chalk.gray(indent + '  - ' + location + ' (' + site.state + ') ' + site.target));
+  }
+  if (report.issueUrl !== undefined) {
+    console.log(chalk.gray(indent + '  Issue: ' + report.issueUrl));
+  }
 }
 
 export function setupStatusCommand(program: Command): void {

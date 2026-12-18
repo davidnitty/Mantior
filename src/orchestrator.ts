@@ -28,13 +28,7 @@ import { GraphQLClientScanner } from './graphql/scanner';
 import { RunbookRepository } from './knowledge/runbooks';
 import { SchemaContextProvider } from './knowledge/schema-context';
 import { logger } from './logger';
-import {
-  errorsTotal,
-  migrationRiskScore,
-  migrationTaxCost,
-  migrationTaxHours,
-  scansTotal,
-} from './metrics';
+import { errorsTotal, migrationRiskScore, scansTotal } from './metrics';
 import { metrics } from './monitoring/metrics';
 import { Notifier } from './notifier';
 import { workflowEngine, type WorkflowStep } from './orchestration/workflow';
@@ -54,6 +48,7 @@ import { RepoCloner } from './scanner/repo-cloner';
 import { MantiorDatabase, type AutonomyLog } from './state/database';
 import { DEFAULT_VALIDATION_STEPS } from './validation/defaults';
 import { ValidationRunner, type ValidationStepResult } from './validation/runner';
+import { MigrationService } from './verification/service';
 
 /**
  * Injectable collaborators. Defaults keep the production wiring: the
@@ -270,6 +265,7 @@ export class Orchestrator {
   private readonly timeouts: TimeoutManager;
   private readonly rateLimiter: RateLimiter;
   private readonly runbooks: RunbookRepository;
+  private readonly migrations: MigrationService;
 
   constructor(slackWebhook?: string, deps: OrchestratorDependencies = {}) {
     this.notifier = new Notifier(slackWebhook);
@@ -285,6 +281,12 @@ export class Orchestrator {
     this.runbooks = deps.runbooks ?? new RunbookRepository(new AuditLogger(this.db));
     this.cloner = deps.cloner ?? new RepoCloner();
     this.walker = deps.scanner ?? new ASTWalker();
+    this.migrations = new MigrationService({
+      db: this.db,
+      cloner: this.cloner,
+      walker: this.walker,
+      graphqlScanner: this.graphqlScanner,
+    });
   }
 
   async run(configPath: string, options: OrchestratorOptions = {}): Promise<OrchestratorResult> {
@@ -449,9 +451,9 @@ export class Orchestrator {
       autonomyLogs: this.buildAutonomyLogs(state, userLevel),
     });
 
-    // The executive layer: the risk score and the estimated tax avoided.
+    // The executive layer: the risk score per affected repository.
     const executive = state.executive ?? this.buildExecutiveSummary(state);
-    this.recordExecutiveMetrics(executive, prsOpened);
+    this.recordExecutiveMetrics(executive, state);
 
     const summary: OrchestratorResult = {
       status,
@@ -998,6 +1000,7 @@ export class Orchestrator {
             consumer.prOpened = true;
             consumer.prUrl = existing.prUrl;
             consumer.prNumber = existing.prNumber;
+            await this.recordMigrationProposal(state, consumer, ref);
             continue;
           }
         }
@@ -1056,11 +1059,79 @@ export class Orchestrator {
         consumer.prNumber = result.prNumber;
         consumer.prBranch = result.branchName;
         consumer.platform = ref?.platform ?? consumer.platform;
+
+        // Record the migration intent while the call sites are known: the
+        // verification after merge is a lookup by (repo, PR), not a rebuild.
+        await this.recordMigrationProposal(state, consumer, ref);
       } catch (error) {
         consumer.error = error instanceof Error ? error.message : String(error);
         logger.error({ repo: consumer.repo, error: consumer.error }, 'Consumer processing failed');
         errorsTotal.inc({ module: 'consumer' });
       }
+    }
+  }
+
+  /**
+   * Record the migration intent for a pull request that was opened (or found
+   * already open): the call-site fingerprints, the expected-absent set and the
+   * estimate that feeds the migration funnel. Best-effort - a bookkeeping
+   * failure never fails a run or hides the PR that was just opened.
+   */
+  private async recordMigrationProposal(
+    state: RunState,
+    consumer: ConsumerState,
+    ref: RepoRef | undefined,
+  ): Promise<void> {
+    if (
+      consumer.prNumber === undefined ||
+      consumer.prUrl === undefined ||
+      consumer.dir === undefined
+    ) {
+      return;
+    }
+    const assumptions = migrationTaxAssumptions(state.config.economics);
+    const hours = assumptions.estimatedHoursPerFix;
+    const cost = hours * assumptions.engineerHourlyCost;
+    try {
+      const outcome = await this.migrations.recordProposal({
+        repo: consumer.repo,
+        repoSlug: ref?.fullPath ?? consumer.repo,
+        platform: consumer.platform ?? ref?.platform ?? 'github',
+        language: consumer.language,
+        protocol: state.config.api.protocol === 'graphql' ? 'graphql' : 'rest',
+        prNumber: consumer.prNumber,
+        prUrl: consumer.prUrl,
+        branch: consumer.prBranch ?? consumer.branch,
+        baseBranch: consumer.branch,
+        repoRoot: consumer.dir,
+        changes: state.prChanges.length > 0 ? state.prChanges : state.changes,
+        callSites: consumer.callSites,
+        fixedFiles: Object.keys(consumer.fixedFiles),
+        apiName: state.config.api.name,
+        estimatedHours: hours,
+        estimatedCost: cost,
+        currency: assumptions.currency,
+        security: state.config.security,
+        issueTracking: state.config.verification?.issue_tracking !== false,
+      });
+      logger.info(
+        {
+          repo: consumer.repo,
+          migrationId: outcome.migrationId,
+          created: outcome.created,
+          proposed: outcome.proposed,
+          issueUrl: outcome.issueUrl,
+        },
+        'Migration intent recorded',
+      );
+    } catch (error) {
+      logger.warn(
+        {
+          repo: consumer.repo,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        'Could not record the migration intent; the PR stands but will not be tracked',
+      );
     }
   }
 
@@ -1162,18 +1233,22 @@ export class Orchestrator {
   }
 
   /**
-   * Publish the executive layer as metrics. The counters track an estimate
-   * of the time avoided - realised only when the pull requests merge - so
-   * they are counted per pull request, never per scan.
+   * Publish the executive layer as metrics. The risk score is a gauge per
+   * affected consumer repository; the migration funnel counters live in
+   * MigrationService and move only on real lifecycle events (a PR opening,
+   * merging, and a re-scan confirming the fix), never per scan.
    */
-  private recordExecutiveMetrics(executive: ExecutiveSummary, prsOpened: number): void {
-    migrationRiskScore.observe(executive.risk.score);
-    if (prsOpened === 0) {
-      return;
+  private recordExecutiveMetrics(executive: ExecutiveSummary, state: RunState): void {
+    for (const consumer of state.consumers) {
+      const affected = consumer.callSites.length > 0 || Object.keys(consumer.fixedFiles).length > 0;
+      if (!affected) {
+        continue;
+      }
+      const slug =
+        resolveRepo(consumer.repo, state.config.security, consumer.platform)?.fullPath ??
+        consumer.repo;
+      migrationRiskScore.set({ repo: slug }, executive.risk.score);
     }
-    const { currency, estimatedHoursPerFix, engineerHourlyCost } = executive.tax.assumptions;
-    migrationTaxHours.inc(estimatedHoursPerFix * prsOpened);
-    migrationTaxCost.inc({ currency }, engineerHourlyCost * estimatedHoursPerFix * prsOpened);
   }
 
   /** One audit row per breaking change, with the decision that was enforced. */

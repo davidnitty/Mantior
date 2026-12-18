@@ -149,7 +149,7 @@ export function generatePRBody(
     if (summarizeValidation(validationResults).allPassed) {
       lines.push('### ✅ Overall Verdict: SAFE TO MERGE', '');
       lines.push(
-        'All required validation steps passed. The API migration is syntactically and functionally verified.',
+        'All required validation steps passed. The patch is syntactically and functionally sound in the Warden sandbox; post-merge verification re-scans the merged commit separately.',
         '',
       );
     } else {
@@ -175,22 +175,22 @@ export function generatePRBody(
     lines.push('</details>', '');
   }
 
-  // 6. The executive footer: what this migration is worth, in engineering time.
+  // 6. The executive footer: the migration tax as a proposal, not a claim.
   if (executive) {
-    lines.push('## 💸 Migration Tax Avoided', '');
+    lines.push('## 💸 Migration Tax — Proposed', '');
     lines.push(
-      `Mantior migrated **${executive.tax.repositories}** consumer ${executive.tax.repositories === 1 ? 'repository' : 'repositories'} in this run.`,
+      `Mantior proposes migrating **${executive.tax.repositories}** consumer ${executive.tax.repositories === 1 ? 'repository' : 'repositories'} in this run.`,
       '',
     );
     lines.push(
-      `- Estimated engineering time avoided: **${formatHours(executive.tax.hours)}** (${executive.tax.assumptions.estimatedHoursPerFix} h per repository)`,
+      `- Proposed engineering time: **${formatHours(executive.tax.hours)}** (${executive.tax.assumptions.estimatedHoursPerFix} h per repository)`,
     );
     lines.push(
-      `- Estimated engineering cost avoided: **${formatCost(executive.tax.cost, executive.tax.currency)}**`,
+      `- Proposed engineering cost: **${formatCost(executive.tax.cost, executive.tax.currency)}**`,
     );
     lines.push(
       '',
-      '_Basis: `economics.estimated_hours_per_fix` × `economics.engineer_hourly_cost` from mantior.yaml. The estimate is realised only if the pull requests are merged._',
+      '_Basis: `economics.estimated_hours_per_fix` × `economics.engineer_hourly_cost` from mantior.yaml. This is a proposal, not a realised saving: Mantior records it as `proposed` when the PR opens, `merged` after it merges, and `verified` only after a post-merge re-scan confirms every proposed call site is gone._',
       '',
     );
   }

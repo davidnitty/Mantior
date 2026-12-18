@@ -213,20 +213,24 @@ describe('generatePRBody executive layer', () => {
     expect(body).toContain('runtime traffic');
   });
 
-  it('renders the migration tax footer and says when it is realised', () => {
+  it('renders the migration tax as proposed and names the stages it must pass', () => {
     const body = generatePRBody([change], ['fix-a'], [], [], { executive });
 
-    expect(body).toContain('## 💸 Migration Tax Avoided');
+    expect(body).toContain('## 💸 Migration Tax — Proposed');
     expect(body).toContain('**14** consumer repositories');
     expect(body).toContain('56 h');
     expect(body).toContain('5,600');
-    expect(body).toContain('only if the pull requests are merged');
+    expect(body).toContain('not a realised saving');
+    expect(body).toContain(
+      'only after a post-merge re-scan confirms every proposed call site is gone',
+    );
+    expect(body).not.toContain('Migration Tax Avoided');
   });
 
   it('omits the executive sections when there is no executive layer', () => {
     const body = generatePRBody([change], ['fix-a'], []);
 
     expect(body).not.toContain('Migration Risk Score');
-    expect(body).not.toContain('Migration Tax Avoided');
+    expect(body).not.toContain('Migration Tax');
   });
 });

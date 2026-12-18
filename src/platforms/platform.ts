@@ -69,6 +69,20 @@ export interface OpenedPullRequest {
   url: string;
 }
 
+/** A tracking issue on the platform. */
+export interface IssueInfo {
+  number: number;
+  url: string;
+  state: 'open' | 'closed';
+}
+
+export interface CreateIssueInput {
+  ref: RepoRef;
+  title: string;
+  body: string;
+  labels?: string[];
+}
+
 /** How a repository is resolved to the client that speaks to it. */
 export type PlatformClientFactory = (ref: RepoRef) => PlatformClient;
 
@@ -110,4 +124,11 @@ export interface PlatformClient {
   deleteBranch(ref: RepoRef, branch: string): Promise<void>;
   /** Wait for the platform's CI to finish on the change. */
   waitForCI(ref: RepoRef, number: number): Promise<CIResult>;
+  /**
+   * Optional Issue lifecycle. GitHub implements these today; a platform
+   * without them simply keeps the migration lifecycle in Mantior's database.
+   */
+  createIssue?(input: CreateIssueInput): Promise<IssueInfo>;
+  commentOnIssue?(ref: RepoRef, number: number, body: string): Promise<void>;
+  setIssueState?(ref: RepoRef, number: number, state: 'open' | 'closed'): Promise<void>;
 }

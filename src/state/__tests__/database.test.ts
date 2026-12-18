@@ -118,4 +118,147 @@ describe('MantiorDatabase', () => {
     db.setSetting('autonomy_level', '2');
     expect(db.getSetting('autonomy_level')).toBe('2');
   });
+
+  it('records a migration once per pull request with its call-site fingerprints', () => {
+    const db = MantiorDatabase.getInstance(dbPath);
+    const migration = {
+      repo: 'https://github.com/acme/store',
+      repo_slug: 'acme/store',
+      platform: 'github' as const,
+      language: 'typescript',
+      protocol: 'rest' as const,
+      pr_number: 12,
+      pr_url: 'https://github.com/acme/store/pull/12',
+      branch: 'mantior/fix',
+      base_branch: 'main',
+      changes: '[]',
+      estimated_hours: 4,
+      estimated_cost: 400,
+      currency: 'USD',
+      created_at: '2026-03-01T00:00:00.000Z',
+      updated_at: '2026-03-01T00:00:00.000Z',
+    };
+    const first = db.recordMigration(migration, [
+      {
+        fingerprint: 'fp-a',
+        repo: 'acme/store',
+        file_path: 'src/a.ts',
+        kind: 'http_call',
+        target: '/v1/customers',
+        enclosing_symbol: 'listCustomers',
+        line: 10,
+        state: 'proposed',
+        updated_at: '2026-03-01T00:00:00.000Z',
+      },
+      {
+        fingerprint: 'fp-b',
+        repo: 'acme/store',
+        file_path: 'src/b.ts',
+        kind: 'http_call',
+        target: '/v1/customers',
+        state: 'detected',
+        updated_at: '2026-03-01T00:00:00.000Z',
+      },
+    ]);
+
+    expect(first.created).toBe(true);
+    const again = db.recordMigration(migration, []);
+    expect(again).toEqual({ id: first.id, created: false });
+
+    const stored = db.getMigrationByPr('acme/store', 12);
+    expect(stored?.state).toBe('proposed');
+    expect(stored?.merge_sha).toBeUndefined();
+
+    const sites = db.getMigrationSites(first.id);
+    expect(sites.map(site => [site.file_path, site.state])).toEqual([
+      ['src/a.ts', 'proposed'],
+      ['src/b.ts', 'detected'],
+    ]);
+    expect(sites[0]?.enclosing_symbol).toBe('listCustomers');
+    expect(sites[1]?.line).toBeUndefined();
+
+    db.updateMigrationSite(sites[0]?.id ?? 0, {
+      state: 'verified',
+      detail: null,
+      verified_at: '2026-03-02T00:00:00.000Z',
+      updated_at: '2026-03-02T00:00:00.000Z',
+    });
+    db.updateMigration(first.id, {
+      state: 'partial',
+      merge_sha: 'abc123',
+      detail: '1 of 1 still present',
+      merged_at: '2026-03-02T00:00:00.000Z',
+      updated_at: '2026-03-02T00:00:00.000Z',
+    });
+
+    const updatedSite = db.getMigrationSites(first.id).find(site => site.fingerprint === 'fp-a');
+    expect(updatedSite?.state).toBe('verified');
+    expect(updatedSite?.verified_at).toBe('2026-03-02T00:00:00.000Z');
+    expect(updatedSite?.detail).toBeUndefined();
+
+    const updated = db.getMigration(first.id);
+    expect(updated?.state).toBe('partial');
+    expect(updated?.merge_sha).toBe('abc123');
+    expect(updated?.merged_at).toBe('2026-03-02T00:00:00.000Z');
+
+    expect(db.listMigrations({ repoSlug: 'acme/store', states: ['partial'] })).toHaveLength(1);
+    expect(db.listMigrations({ repoSlug: 'acme/store', states: ['verified'] })).toHaveLength(0);
+    expect(db.listMigrations({ repoSlug: 'acme/other' })).toHaveLength(0);
+  });
+
+  it('aggregates the migration funnel by state and currency', () => {
+    const db = MantiorDatabase.getInstance(dbPath);
+    const base = {
+      repo: 'https://github.com/acme/funnel',
+      repo_slug: 'acme/funnel',
+      platform: 'github' as const,
+      language: 'typescript',
+      protocol: 'rest' as const,
+      branch: 'mantior/fix',
+      base_branch: 'main',
+      changes: '[]',
+      currency: 'EUR',
+      created_at: '2026-03-01T00:00:00.000Z',
+      updated_at: '2026-03-01T00:00:00.000Z',
+    };
+    db.recordMigration(
+      {
+        ...base,
+        pr_number: 1,
+        pr_url: 'https://github.com/acme/funnel/pull/1',
+        state: 'verified',
+        estimated_hours: 4,
+        estimated_cost: 400,
+      },
+      [],
+    );
+    db.recordMigration(
+      {
+        ...base,
+        pr_number: 2,
+        pr_url: 'https://github.com/acme/funnel/pull/2',
+        state: 'verified',
+        estimated_hours: 2,
+        estimated_cost: 200,
+      },
+      [],
+    );
+    db.recordMigration(
+      {
+        ...base,
+        pr_number: 3,
+        pr_url: 'https://github.com/acme/funnel/pull/3',
+        state: 'partial',
+        estimated_hours: 4,
+        estimated_cost: 400,
+      },
+      [],
+    );
+
+    const funnel = db.getMigrationFunnel().filter(row => row.currency === 'EUR');
+    const verified = funnel.find(row => row.state === 'verified');
+    const partial = funnel.find(row => row.state === 'partial');
+    expect(verified).toEqual({ state: 'verified', currency: 'EUR', count: 2, hours: 6, cost: 600 });
+    expect(partial).toEqual({ state: 'partial', currency: 'EUR', count: 1, hours: 4, cost: 400 });
+  });
 });

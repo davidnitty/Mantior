@@ -61,23 +61,54 @@ export const scansTotal = new client.Counter({
  * requests merge - so the HELP string says so and nobody reads them as money
  * already saved.
  */
+/** The stages of the migration funnel. `verified` is the only stage that may be presented as a result. */
+export type MigrationFunnelStage = 'proposed' | 'merged' | 'verified';
+
+/**
+ * The migration funnel as cumulative attainment: a migration increments
+ * `proposed` when its PR opens, `merged` when the PR merges and `verified`
+ * when the post-merge re-scan confirms every proposed fingerprint is gone.
+ * Verified is the headline; proposed and merged are funnel stages.
+ */
 export const migrationTaxHours = new client.Counter({
   name: 'mantior_migration_tax_hours_total',
-  help: 'Estimated engineering hours avoided by opened migrations (realised only if merged)',
+  help: 'Estimated engineering hours by migration funnel stage (cumulative attainment; verified means re-scanned after merge)',
+  labelNames: ['state'],
   registers: [register],
 });
 
 export const migrationTaxCost = new client.Counter({
   name: 'mantior_migration_tax_cost_total',
-  help: 'Estimated engineering cost avoided by opened migrations (realised only if merged)',
-  labelNames: ['currency'],
+  help: 'Estimated engineering cost by migration funnel stage (cumulative attainment; realised only when verified)',
+  labelNames: ['state', 'currency'],
   registers: [register],
 });
 
-export const migrationRiskScore = new client.Histogram({
+/**
+ * Migrations currently in each lifecycle state, derived from the database.
+ * A gauge (not a counter) because a regression moves a migration OUT of
+ * verified - and a counter cannot go down.
+ */
+export const migrationFunnelCount = new client.Gauge({
+  name: 'mantior_migration_funnel_count',
+  help: 'Migrations currently in each lifecycle state (from the database)',
+  labelNames: ['state'],
+  registers: [register],
+});
+
+/** Estimated engineering hours currently in each lifecycle state (from the database). */
+export const migrationFunnelHours = new client.Gauge({
+  name: 'mantior_migration_funnel_hours',
+  help: 'Estimated engineering hours currently in each lifecycle state (from the database)',
+  labelNames: ['state'],
+  registers: [register],
+});
+
+/** Migration risk score of the last run, per consumer repository (0-100). */
+export const migrationRiskScore = new client.Gauge({
   name: 'mantior_migration_risk_score',
-  help: 'Migration risk score per run (0-100)',
-  buckets: [0, 10, 25, 50, 75, 100],
+  help: 'Migration risk score per consumer repository (0-100)',
+  labelNames: ['repo'],
   registers: [register],
 });
 
