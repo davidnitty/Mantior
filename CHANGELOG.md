@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-18
+
 ### Added
 
 - **Observation health, separate from migration state** - the `migrations` table gains `observation_health` (`fresh | stale | unreachable`), `consecutive_failures` and `last_successful_scan_at` (additive migration; warm databases are upgraded and settled migrations get their clock backfilled from `updated_at`). A successful scan resets the counter, restores `fresh` and stamps `last_successful_scan_at`; transient failures escalate `fresh` (< 2) -> `stale` (2-4) -> `unreachable` (>= 5), and definitive access loss marks the migration `unreachable` immediately.
