@@ -208,8 +208,8 @@ asks: **how bad is this, and what does it save?**
 
 `mantior fix` prints the risk score and the proposed tax, `mantior fix --json`
 returns both, and the metrics are on `/metrics`:
-`mantior_migration_risk_score{repo}` (gauge, last run per affected
-repository), `mantior_migration_tax_hours_total{state}` and
+`mantior_migration_risk_score{repo}` (gauge: the last run's run-level score,
+stamped on each affected repository), `mantior_migration_tax_hours_total{state}` and
 `mantior_migration_tax_cost_total{state,currency}` (cumulative attainment
 of `proposed`, `merged`, `verified`), plus the database-derived gauges
 `mantior_migration_funnel_count{state}` and

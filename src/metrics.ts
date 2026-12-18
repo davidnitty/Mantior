@@ -104,10 +104,10 @@ export const migrationFunnelHours = new client.Gauge({
   registers: [register],
 });
 
-/** Migration risk score of the last run, per consumer repository (0-100). */
+/** The last run's migration risk score, stamped on each affected consumer repository (0-100). */
 export const migrationRiskScore = new client.Gauge({
   name: 'mantior_migration_risk_score',
-  help: 'Migration risk score per consumer repository (0-100)',
+  help: 'Migration risk score of the last run that touched the consumer repository (0-100, run-level score)',
   labelNames: ['repo'],
   registers: [register],
 });

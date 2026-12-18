@@ -303,6 +303,63 @@ describe('MigrationService', () => {
     expect(stored[0]?.line).toBe(10);
   });
 
+  it('only proposes sites whose file was changed AND whose breaking change is in the PR', async () => {
+    const h = createHarness(db);
+    const changeA = baseChange();
+    const changeB: BreakingChange = {
+      type: 'endpoint_renamed',
+      severity: 'breaking',
+      path: '/v1/orders',
+      oldValue: '/v1/orders',
+      newValue: '/v1/order',
+      message: 'GET /v1/orders was renamed to /v1/order',
+      confidence: 100,
+    };
+    const result = await propose(h, 'acme/web-two-changes', {
+      callSites: [
+        siteAt('/repo', 'src/a.ts', 10, changeA, 'listCustomers'),
+        siteAt('/repo', 'src/a.ts', 30, changeB, 'listOrders'),
+      ],
+      fixedFiles: ['src/a.ts'],
+      changes: [changeA],
+    });
+
+    expect(result.sites).toBe(2);
+    expect(result.proposed).toBe(1);
+    const stored = db.getMigrationSites(result.migrationId);
+    const byTarget = new Map(stored.map(site => [site.target, site.state]));
+    expect(byTarget.get('/v1/customers')).toBe('proposed');
+    expect(byTarget.get('/v1/orders')).toBe('detected');
+  });
+
+  it('resumes a migration left at merged_unverified after a crash without double-counting merged', async () => {
+    const h = createHarness(db);
+    const change = baseChange();
+    const proposedResult = await propose(h, 'acme/web-resume', {
+      callSites: [siteAt('/repo', 'src/a.ts', 10, change, 'listCustomers')],
+      fixedFiles: ['src/a.ts'],
+      changes: [change],
+    });
+    const mergedBefore = await metricValue('mantior_migration_tax_hours_total', 'state="merged"');
+    db.updateMigration(proposedResult.migrationId, {
+      state: 'merged_unverified',
+      merged_at: '2026-03-01T00:00:00.000Z',
+      merge_sha: 'merge-sha-r',
+    });
+    const site = db.getMigrationSites(proposedResult.migrationId)[0];
+    if (site !== undefined) {
+      db.updateMigrationSite(site.id, { state: 'merged_unverified' });
+    }
+    h.flags.scan = () => [];
+
+    const report = await h.service.verifyMerged('acme/web-resume', 7, 'merge-sha-r');
+
+    expect(report?.state).toBe('verified');
+    expect(await metricValue('mantior_migration_tax_hours_total', 'state="merged"')).toBe(
+      mergedBefore,
+    );
+  });
+
   it('verifies a merged migration at the merge commit and closes the Issue', async () => {
     const h = createHarness(db);
     const change = baseChange();

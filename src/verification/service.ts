@@ -24,7 +24,7 @@ import type {
   MigrationSiteRecord,
 } from '../state/database';
 
-import { fingerprintCallSite } from './fingerprint';
+import { changeIdentity, fingerprintCallSite } from './fingerprint';
 import {
   migrationIssueBody,
   migrationIssueTitle,
@@ -232,10 +232,14 @@ export class MigrationService {
     const fixed = new Set(
       input.fixedFiles.map(file => (file.startsWith('./') ? file.slice(2) : file)),
     );
+    const delivered = new Set(input.changes.map(change => changeIdentity(change)));
 
-    // One row per fingerprint. Only call sites in files the PR actually
-    // changed are "proposed"; the rest were seen by the scanner but never
-    // claimed to be gone, so they cannot hold the migration open.
+    // One row per fingerprint. A call site is "proposed" only when the PR
+    // changed its file AND carries the breaking change the site was found
+    // for: a file edited for change A must not turn a site of the gated-out
+    // change B into an "expected absent" claim, because the merge re-scan
+    // only searches for the changes the PR carries. Everything else was seen
+    // by the scanner but never claimed to be gone.
     const byFingerprint = new Map<string, InsertMigrationSite>();
     for (const site of input.callSites) {
       const { fingerprint, identity } = fingerprintCallSite({
@@ -243,7 +247,10 @@ export class MigrationService {
         repoRoot: input.repoRoot,
         site,
       });
-      const state: CallSiteState = fixed.has(identity.filePath) ? 'proposed' : 'detected';
+      const state: CallSiteState =
+        fixed.has(identity.filePath) && delivered.has(changeIdentity(site.change))
+          ? 'proposed'
+          : 'detected';
       const existing = byFingerprint.get(fingerprint);
       if (existing) {
         if (state === 'proposed') {
@@ -471,14 +478,40 @@ export class MigrationService {
     }
 
     // The merged stage is attained the first time Mantior observes the merge.
+    const mergedAt = migration.merged_at ?? timestamp;
+    let previousState = migration.state;
     if (migration.merged_at === undefined) {
       migrationTaxHours.inc({ state: 'merged' }, migration.estimated_hours);
       migrationTaxCost.inc(
         { state: 'merged', currency: migration.currency },
         migration.estimated_cost,
       );
+      // Persist the intermediate state before the re-scan: a crash or
+      // timeout mid-verification leaves the migration truthfully at
+      // merged_unverified (shown as the `merged` funnel label), never
+      // silently at proposed. A migration that already moved past proposed
+      // (a retry) is not downgraded.
+      if (previousState === 'proposed') {
+        this.db.updateMigration(migration.id, {
+          state: 'merged_unverified',
+          merged_at: mergedAt,
+          updated_at: timestamp,
+          ...(sha !== undefined ? { merge_sha: sha, last_checked_sha: sha } : {}),
+        });
+        previousState = 'merged_unverified';
+        sites = this.applyOutcomes(
+          sites,
+          sites
+            .filter(site => site.state === 'proposed')
+            .map(site => ({
+              fingerprint: site.fingerprint,
+              state: 'merged_unverified' as CallSiteState,
+            })),
+          timestamp,
+        );
+        this.refreshFunnelMetrics();
+      }
     }
-    const mergedAt = migration.merged_at ?? timestamp;
 
     const candidates = sites.filter(site => MERGE_CANDIDATE_STATES.has(site.state));
 
@@ -572,7 +605,7 @@ export class MigrationService {
       mergedAt,
       detail,
       timestamp,
-      previousState: migration.state,
+      previousState,
     });
   }
 
