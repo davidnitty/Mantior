@@ -187,6 +187,12 @@ GITHUB_WEBHOOK_SECRET=your-secret-here
 
 In production, requests without a valid signature are rejected.
 
+Least-privilege GitHub App permissions: `contents: read`, `pull_requests: write`
+and `issues: write`. Tracking Issues are best-effort - without `issues: write` the
+verification lifecycle stays in SQLite and a warning names the missing permission.
+Published npm versions carry publish attestations and SLSA provenance v1, and
+multi-arch GHCR images share one manifest digest across tags.
+
 ## Cost Controls (LLM)Mantior guards OpenAI spend with hard caps — LLM calls **stop entirely** once a limit is hit:
 
 | Variable | Default | Description |

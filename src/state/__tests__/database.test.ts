@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import Database from 'better-sqlite3';
 
 import { MantiorDatabase } from '../database';
 
@@ -260,5 +261,82 @@ describe('MantiorDatabase', () => {
     const partial = funnel.find(row => row.state === 'partial');
     expect(verified).toEqual({ state: 'verified', currency: 'EUR', count: 2, hours: 6, cost: 600 });
     expect(partial).toEqual({ state: 'partial', currency: 'EUR', count: 1, hours: 4, cost: 400 });
+  });
+
+  it('upgrades a pre-1.5.1 database with observation health columns and backfills the clock', () => {
+    const warmDir = mkdtempSync(join(tmpdir(), 'mantior-warm-'));
+    const warmPath = join(warmDir, 'warm.db');
+    try {
+      const raw = new Database(warmPath);
+      raw.exec(
+        'CREATE TABLE migrations (' +
+          'id INTEGER PRIMARY KEY AUTOINCREMENT, repo TEXT NOT NULL, repo_slug TEXT NOT NULL, ' +
+          "platform TEXT NOT NULL DEFAULT 'github', language TEXT NOT NULL DEFAULT 'typescript', " +
+          "protocol TEXT NOT NULL DEFAULT 'rest', pr_number INTEGER NOT NULL, " +
+          'pr_url TEXT NOT NULL, branch TEXT NOT NULL, base_branch TEXT NOT NULL, ' +
+          "changes TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'proposed', merge_sha TEXT, " +
+          'issue_number INTEGER, issue_url TEXT, estimated_hours REAL NOT NULL DEFAULT 0, ' +
+          'estimated_cost REAL NOT NULL DEFAULT 0, ' +
+          "currency TEXT NOT NULL DEFAULT 'USD', detail TEXT, created_at TEXT NOT NULL, " +
+          'updated_at TEXT NOT NULL, merged_at TEXT, verified_at TEXT, last_checked_sha TEXT)',
+      );
+      const insert = raw.prepare(
+        'INSERT INTO migrations (repo, repo_slug, pr_number, pr_url, branch, base_branch, ' +
+          'changes, state, created_at, updated_at, verified_at) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      insert.run(
+        'https://github.com/acme/warm',
+        'acme/warm',
+        3,
+        'https://github.com/acme/warm/pull/3',
+        'mantior/fix',
+        'main',
+        '[]',
+        'verified',
+        '2026-12-01T00:00:00.000Z',
+        '2026-12-02T00:00:00.000Z',
+        '2026-12-02T00:00:00.000Z',
+      );
+      insert.run(
+        'https://github.com/acme/warm',
+        'acme/warm',
+        4,
+        'https://github.com/acme/warm/pull/4',
+        'mantior/fix',
+        'main',
+        '[]',
+        'proposed',
+        '2026-12-03T00:00:00.000Z',
+        '2026-12-03T00:00:00.000Z',
+        null,
+      );
+      raw.close();
+
+      const warm = MantiorDatabase.getInstance(warmPath);
+      try {
+        const verified = warm.getMigrationByPr('acme/warm', 3);
+        expect(verified?.observation_health).toBe('fresh');
+        expect(verified?.consecutive_failures).toBe(0);
+        expect(verified?.last_successful_scan_at).toBe('2026-12-02T00:00:00.000Z');
+
+        const proposed = warm.getMigrationByPr('acme/warm', 4);
+        expect(proposed?.observation_health).toBe('fresh');
+        expect(proposed?.consecutive_failures).toBe(0);
+        expect(proposed?.last_successful_scan_at).toBeUndefined();
+
+        warm.updateMigration(verified?.id ?? 0, {
+          consecutive_failures: 2,
+          observation_health: 'stale',
+        });
+        const updated = warm.getMigrationByPr('acme/warm', 3);
+        expect(updated?.observation_health).toBe('stale');
+        expect(updated?.consecutive_failures).toBe(2);
+      } finally {
+        warm.close();
+      }
+    } finally {
+      rmSync(warmDir, { recursive: true, force: true });
+    }
   });
 });

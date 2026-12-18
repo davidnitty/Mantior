@@ -20,6 +20,12 @@ on:
 # NODE_AUTH_TOKEN env on the publish step, restore the step that strips
 # _authToken from .npmrc, and delete the NPM secret. Note that bypass-2FA
 # granular tokens with direct-publish rights expire on February 28, 2027.
+#
+# Revisit by 2027-02-14 (two-week buffer before the token expires). When
+# retrying OIDC, re-create the Trusted Publisher in the SAME window as the
+# publish attempt: an unvalidated Trusted Publisher lapses after 48 hours, so
+# one created days earlier is already gone and the failure looks like the CLI
+# bug again.
 permissions:
   contents: read
   id-token: write # Signs the provenance attestation (sigstore) via OIDC

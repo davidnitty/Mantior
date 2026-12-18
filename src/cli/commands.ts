@@ -571,6 +571,23 @@ function printVerificationReport(report: VerificationReport, indent = ''): void 
         String(report.detected),
     ),
   );
+  if (report.observationHealth !== 'fresh') {
+    console.log(
+      chalk.yellow(
+        indent +
+          '  observation ' +
+          report.observationHealth +
+          ' (' +
+          String(report.consecutiveFailures) +
+          ' consecutive failure' +
+          (report.consecutiveFailures === 1 ? '' : 's') +
+          ')' +
+          (report.lastSuccessfulScanAt === undefined
+            ? ''
+            : ' · last successful scan ' + report.lastSuccessfulScanAt),
+      ),
+    );
+  }
   if (report.detail !== undefined) {
     console.log(chalk.gray(indent + '  ' + report.detail));
   }

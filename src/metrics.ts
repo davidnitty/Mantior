@@ -112,6 +112,27 @@ export const migrationRiskScore = new client.Gauge({
   registers: [register],
 });
 
+/**
+ * Observation health of tracked migrations per repository. Kept separate from
+ * the migration state: `stale` and `unreachable` mean Mantior could not look,
+ * not that the migration regressed. A transient failure moves this gauge -
+ * never the funnel gauge, the migration state or the tracking Issue.
+ */
+export const verificationObservationHealth = new client.Gauge({
+  name: 'mantior_verification_observation_health',
+  help: 'Tracked migrations by observation health (fresh: < 2 consecutive failures, stale: 2-4, unreachable: >= 5 or definitive access loss)',
+  labelNames: ['repo', 'state'],
+  registers: [register],
+});
+
+/** Unix timestamp of the last successful verification scan of the repository. */
+export const verificationLastSuccess = new client.Gauge({
+  name: 'mantior_verification_last_success_timestamp_seconds',
+  help: 'Unix timestamp of the last successful verification scan of the repository',
+  labelNames: ['repo'],
+  registers: [register],
+});
+
 /** Prometheus text exposition of all registered metrics. */
 export async function metricsContent(): Promise<string> {
   const content = await register.metrics();

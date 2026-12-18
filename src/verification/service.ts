@@ -6,6 +6,8 @@ import {
   migrationFunnelHours,
   migrationTaxCost,
   migrationTaxHours,
+  verificationLastSuccess,
+  verificationObservationHealth,
 } from '../metrics';
 import type { PlatformClient, PlatformKind, RepoRef } from '../platforms/platform';
 import {
@@ -22,6 +24,7 @@ import type {
   MigrationProtocol,
   MigrationRecord,
   MigrationSiteRecord,
+  ObservationHealth,
 } from '../state/database';
 
 import { changeIdentity, fingerprintCallSite } from './fingerprint';
@@ -124,6 +127,10 @@ export interface VerificationReport {
   remaining: SiteSummary[];
   issueUrl?: string;
   detail?: string;
+  /** How recently Mantior could observe the code - separate from the state. */
+  observationHealth: ObservationHealth;
+  consecutiveFailures: number;
+  lastSuccessfulScanAt?: string;
 }
 
 export interface HeadVerificationResult {
@@ -145,6 +152,71 @@ function gaugeState(state: MigrationState): string {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** A failed observation is either definitive access loss or a transient blip. */
+export type FailureKind = 'access_lost' | 'transient';
+
+/** Consecutive failures at which observation health becomes `stale`. */
+export const STALE_AFTER_FAILURES = 2;
+/** Consecutive failures at which observation health becomes `unreachable`. */
+export const UNREACHABLE_AFTER_FAILURES = 5;
+
+const ACCESS_LOST_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
+
+/**
+ * Message shapes of definitive access loss from git and the platform APIs.
+ * simple-git errors carry no HTTP status, so a clone failure arrives as
+ * `fatal: unable to access '…': The requested URL returned error: 403`.
+ */
+const ACCESS_LOST_PATTERNS: readonly RegExp[] = [
+  /returned error:\s*(401|403|404)\b/i,
+  /\b(401\s+Unauthorized|403\s+Forbidden|404\s+Not Found)\b/i,
+  /\brepository(?: .+)? not found\b/i,
+  /\bauthentication failed\b/i,
+  /\binvalid username or password\b/i,
+  /\bcould not read (?:Username|Password)\b/i,
+  /\bterminal prompts disabled\b/i,
+  /\bpermission to .+ denied\b/i,
+  /\bpermission denied \(publickey\b/i,
+  /\baccess denied\b/i,
+  /\bnot authorized\b/i,
+  /\bbad credentials\b/i,
+  /\bresource not accessible by integration\b/i,
+  /\bproject you were looking for could not be found\b/i,
+];
+
+function errorStatus(error: unknown): number | undefined {
+  const candidate = error as
+    { status?: unknown; statusCode?: unknown; response?: { status?: unknown } } | null | undefined;
+  const status = candidate?.status ?? candidate?.statusCode ?? candidate?.response?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/**
+ * 401/403/404 is definitive: access was revoked, the repository is gone, or
+ * it was never readable - that is new information about the code. Everything
+ * else (5xx, 429, timeouts, socket resets, git lock contention, a crashed
+ * scanner) says nothing about the code; it is only a failure to look.
+ */
+export function classifyFailure(error: unknown): FailureKind {
+  const status = errorStatus(error);
+  if (status !== undefined) {
+    return ACCESS_LOST_STATUSES.has(status) ? 'access_lost' : 'transient';
+  }
+  const message = errorMessage(error);
+  return ACCESS_LOST_PATTERNS.some(pattern => pattern.test(message)) ? 'access_lost' : 'transient';
+}
+
+/** Observation health after N consecutive failed observation attempts. */
+export function healthAfterFailures(failures: number): ObservationHealth {
+  if (failures >= UNREACHABLE_AFTER_FAILURES) {
+    return 'unreachable';
+  }
+  if (failures >= STALE_AFTER_FAILURES) {
+    return 'stale';
+  }
+  return 'fresh';
 }
 
 function parseChanges(json: string): BreakingChange[] {
@@ -181,6 +253,14 @@ function siteSummary(site: MigrationSiteRecord): SiteSummary {
     state: site.state,
     detail: site.detail,
   };
+}
+
+function issueWriteHint(error: unknown): { hint?: string } {
+  return classifyFailure(error) === 'access_lost'
+    ? {
+        hint: 'the platform token or App may lack issue write permission (GitHub App: issues: write)',
+      }
+    : {};
 }
 
 const CHECKABLE_AT_HEAD: ReadonlySet<CallSiteState> = new Set<CallSiteState>([
@@ -399,7 +479,12 @@ export class MigrationService {
       return issue.url;
     } catch (error) {
       logger.warn(
-        { repo: input.repoSlug, prNumber: input.prNumber, error: errorMessage(error) },
+        {
+          repo: input.repoSlug,
+          prNumber: input.prNumber,
+          error: errorMessage(error),
+          ...issueWriteHint(error),
+        },
         'Could not open the migration tracking Issue; the lifecycle stays in the database',
       );
       return undefined;
@@ -464,12 +549,15 @@ export class MigrationService {
     const timestamp = this.now().toISOString();
     const { url, ref, client } = this.resolveClone(migration, security);
 
+    let base = migration;
     let sha = mergeSha;
+    let lookupError: unknown;
     if (sha === undefined && ref !== undefined && client !== undefined) {
       try {
         const info = await client.getPullRequest(ref, prNumber);
         sha = info.mergeSha ?? info.headSha;
       } catch (error) {
+        lookupError = error;
         logger.warn(
           { repoSlug, prNumber, error: errorMessage(error) },
           'Could not look up the merge commit of the pull request',
@@ -499,6 +587,13 @@ export class MigrationService {
           ...(sha !== undefined ? { merge_sha: sha, last_checked_sha: sha } : {}),
         });
         previousState = 'merged_unverified';
+        base = {
+          ...migration,
+          state: 'merged_unverified',
+          merged_at: mergedAt,
+          updated_at: timestamp,
+          ...(sha !== undefined ? { merge_sha: sha, last_checked_sha: sha } : {}),
+        };
         sites = this.applyOutcomes(
           sites,
           sites
@@ -515,17 +610,36 @@ export class MigrationService {
 
     const candidates = sites.filter(site => MERGE_CANDIDATE_STATES.has(site.state));
 
-    let nextState: MigrationState;
-    let detail: string | undefined;
-
     if (candidates.length === 0) {
       // Nothing was proposed (or everything is already settled): re-derive
       // from the stored sites rather than inventing a verified result.
-      nextState = deriveOrUnverifiable(sites);
-      if (nextState === 'unverifiable') {
-        detail = 'no proposed call sites were recorded for this migration';
+      const nextState = deriveOrUnverifiable(sites);
+      const detail =
+        nextState === 'unverifiable'
+          ? 'no proposed call sites were recorded for this migration'
+          : undefined;
+      return this.finalize(base, sites, ref, client, {
+        state: nextState,
+        sha,
+        mergeSha: sha,
+        mergedAt,
+        detail,
+        timestamp,
+        previousState,
+      });
+    }
+
+    if (sha === undefined) {
+      // No merge commit to look at. Only definitive access loss is new
+      // information about the code; a failed lookup or an API blip means we
+      // simply could not look, so the migration stays merged_unverified and
+      // only observation health degrades.
+      const kind = lookupError === undefined ? 'transient' : classifyFailure(lookupError);
+      const failed = this.recordFailure(base, kind);
+      if (kind === 'transient') {
+        this.refreshFunnelMetrics();
+        return this.buildReport(failed, sites, sha);
       }
-    } else if (sha === undefined) {
       sites = this.applyOutcomes(
         sites,
         candidates.map(site => ({
@@ -535,70 +649,92 @@ export class MigrationService {
         })),
         timestamp,
       );
-      nextState = deriveOrUnverifiable(sites);
-      detail = 'the merge commit SHA is unavailable';
-    } else {
-      let dir: string | undefined;
-      let present: Set<string> | undefined;
-      try {
-        dir = await this.cloner.cloneAt(url, sha);
-        const found = await this.scanRepo(dir, migration);
-        present = new Set(
-          found.map(
-            site =>
-              fingerprintCallSite({ repo: migration.repo_slug, repoRoot: dir as string, site })
-                .fingerprint,
-          ),
-        );
-      } catch (error) {
-        logger.warn(
-          { repoSlug, prNumber, sha, error: errorMessage(error) },
-          'Merge verification could not re-scan the merged commit',
-        );
-      } finally {
-        if (dir !== undefined) {
-          await this.cloner.cleanup(dir).catch(() => undefined);
-        }
-      }
+      return this.finalize(failed, sites, ref, client, {
+        state: deriveOrUnverifiable(sites),
+        mergedAt,
+        detail: 'the merge commit SHA is unavailable',
+        timestamp,
+        previousState,
+      });
+    }
 
-      if (present === undefined) {
-        sites = this.applyOutcomes(
-          sites,
-          candidates.map(site => ({
-            fingerprint: site.fingerprint,
-            state: 'unverifiable' as CallSiteState,
-            detail: 're-scan of the merged commit failed',
-          })),
-          timestamp,
-        );
-        nextState = deriveOrUnverifiable(sites);
-        detail = 'the merged commit could not be re-scanned';
-      } else {
-        const outcomes = evaluateMerge(candidates, present);
-        sites = this.applyOutcomes(
-          sites,
-          outcomes.map(outcome => ({
-            fingerprint: outcome.fingerprint,
-            state: outcome.state,
-            detail: outcome.state === 'partial' ? 'still present at the merge commit' : undefined,
-          })),
-          timestamp,
-        );
-        nextState = deriveOrUnverifiable(sites);
-        if (nextState === 'partial') {
-          const notVerified = sites.filter(
-            site => site.state === 'partial' || site.state === 'unverifiable',
-          ).length;
-          detail =
-            String(notVerified) +
-            ' of ' +
-            String(candidates.length) +
-            ' proposed call site(s) are still present at the merge commit';
-        }
+    let dir: string | undefined;
+    let present: Set<string> | undefined;
+    let scanError: unknown;
+    try {
+      dir = await this.cloner.cloneAt(url, sha);
+      const found = await this.scanRepo(dir, base);
+      present = new Set(
+        found.map(
+          site =>
+            fingerprintCallSite({ repo: base.repo_slug, repoRoot: dir as string, site })
+              .fingerprint,
+        ),
+      );
+    } catch (error) {
+      scanError = error;
+      logger.warn(
+        { repoSlug, prNumber, sha, error: errorMessage(error) },
+        'Merge verification could not re-scan the merged commit',
+      );
+    } finally {
+      if (dir !== undefined) {
+        await this.cloner.cleanup(dir).catch(() => undefined);
       }
     }
 
-    return this.finalize(migration, sites, ref, client, {
+    if (present === undefined) {
+      // A transient failure says nothing about the code: do not demote the
+      // migration and do not touch the tracking Issue. Only a successful scan,
+      // or definitive access loss, may change what Mantior claims to know.
+      const kind = classifyFailure(scanError);
+      const failed = this.recordFailure(base, kind);
+      if (kind === 'transient') {
+        this.refreshFunnelMetrics();
+        return this.buildReport(failed, sites, sha);
+      }
+      sites = this.applyOutcomes(
+        sites,
+        candidates.map(site => ({
+          fingerprint: site.fingerprint,
+          state: 'unverifiable' as CallSiteState,
+          detail: 're-scan of the merged commit failed',
+        })),
+        timestamp,
+      );
+      return this.finalize(failed, sites, ref, client, {
+        state: deriveOrUnverifiable(sites),
+        mergeSha: sha,
+        mergedAt,
+        detail: 'the merged commit could not be re-scanned',
+        timestamp,
+        previousState,
+      });
+    }
+
+    const outcomes = evaluateMerge(candidates, present);
+    sites = this.applyOutcomes(
+      sites,
+      outcomes.map(outcome => ({
+        fingerprint: outcome.fingerprint,
+        state: outcome.state,
+        detail: outcome.state === 'partial' ? 'still present at the merge commit' : undefined,
+      })),
+      timestamp,
+    );
+    const nextState = deriveOrUnverifiable(sites);
+    let detail: string | undefined;
+    if (nextState === 'partial') {
+      const notVerified = sites.filter(
+        site => site.state === 'partial' || site.state === 'unverifiable',
+      ).length;
+      detail =
+        String(notVerified) +
+        ' of ' +
+        String(candidates.length) +
+        ' proposed call site(s) are still present at the merge commit';
+    }
+    return this.finalize(base, sites, ref, client, {
       state: nextState,
       sha,
       mergeSha: sha,
@@ -606,6 +742,7 @@ export class MigrationService {
       detail,
       timestamp,
       previousState,
+      observed: true,
     });
   }
 
@@ -633,12 +770,12 @@ export class MigrationService {
 
     let dir: string | undefined;
     let headSha: string | undefined;
-    let cloneFailed = false;
+    let cloneFailure: { error: unknown } | undefined;
     try {
       dir = await this.cloner.clone(url);
       headSha = await this.cloner.headSha(dir);
     } catch (error) {
-      cloneFailed = true;
+      cloneFailure = { error };
       logger.warn(
         { repoSlug, error: errorMessage(error) },
         'HEAD verification could not clone the repository',
@@ -653,7 +790,7 @@ export class MigrationService {
     try {
       for (const migration of migrations) {
         reports.push(
-          await this.verifyOneAtHead(migration, dir, headSha, cloneFailed, ref, client, timestamp),
+          await this.verifyOneAtHead(migration, dir, headSha, cloneFailure, ref, client, timestamp),
         );
       }
     } finally {
@@ -669,7 +806,7 @@ export class MigrationService {
     migration: MigrationRecord,
     dir: string | undefined,
     headSha: string | undefined,
-    cloneFailed: boolean,
+    cloneFailure: { error: unknown } | undefined,
     ref: RepoRef | undefined,
     client: PlatformClient | undefined,
     timestamp: string,
@@ -681,9 +818,16 @@ export class MigrationService {
       return this.buildReport(current, sites, headSha);
     }
 
-    if (dir === undefined || cloneFailed) {
-      // Access revoked or the clone failed: silence is not success. The
+    if (dir === undefined || cloneFailure !== undefined) {
+      const kind = classifyFailure(cloneFailure?.error);
+      if (kind === 'transient') {
+        // Could not look: health only. The migration keeps its state and the
+        // tracking Issue is untouched - no false reopen on a GitHub blip.
+        return this.buildReport(this.recordFailure(current, kind), sites, headSha);
+      }
+      // Access revoked or repository gone: silence is not success. The
       // migration becomes unverifiable instead of staying advertised clean.
+      const failed = this.recordFailure(current, kind);
       const updated = this.applyOutcomes(
         sites,
         checkable.map(site => ({
@@ -693,7 +837,7 @@ export class MigrationService {
         })),
         timestamp,
       );
-      return this.finalize(current, updated, ref, client, {
+      return this.finalize(failed, updated, ref, client, {
         state: deriveOrUnverifiable(updated),
         detail: 'the repository could not be cloned for a HEAD re-check',
         timestamp,
@@ -714,6 +858,11 @@ export class MigrationService {
         { repoSlug: current.repo_slug, error: errorMessage(error) },
         'HEAD re-scan failed',
       );
+      const kind = classifyFailure(error);
+      if (kind === 'transient') {
+        return this.buildReport(this.recordFailure(current, kind), sites, headSha);
+      }
+      const failed = this.recordFailure(current, kind);
       const updated = this.applyOutcomes(
         sites,
         checkable.map(site => ({
@@ -723,7 +872,7 @@ export class MigrationService {
         })),
         timestamp,
       );
-      return this.finalize(current, updated, ref, client, {
+      return this.finalize(failed, updated, ref, client, {
         state: deriveOrUnverifiable(updated),
         sha: headSha,
         detail: 'the HEAD re-scan failed',
@@ -764,6 +913,7 @@ export class MigrationService {
       detail,
       timestamp,
       previousState: current.state,
+      observed: true,
     });
   }
 
@@ -871,6 +1021,29 @@ export class MigrationService {
   }
 
   /**
+   * Record a failed observation attempt without touching what we know about
+   * the code: the migration state, its call sites, last_checked_sha and the
+   * tracking Issue all stay as they were. Only observation health degrades.
+   *
+   * Definitive access loss marks the migration unreachable at once; a
+   * transient failure escalates fresh -> stale (2) -> unreachable (5).
+   */
+  private recordFailure(migration: MigrationRecord, kind: FailureKind): MigrationRecord {
+    const consecutiveFailures = migration.consecutive_failures + 1;
+    const observationHealth: ObservationHealth =
+      kind === 'access_lost' ? 'unreachable' : healthAfterFailures(consecutiveFailures);
+    this.db.updateMigration(migration.id, {
+      consecutive_failures: consecutiveFailures,
+      observation_health: observationHealth,
+    });
+    return {
+      ...migration,
+      consecutive_failures: consecutiveFailures,
+      observation_health: observationHealth,
+    };
+  }
+
+  /**
    * Persist the aggregate state, sync the tracking Issue and refresh the
    * funnel gauges. The verified counters are incremented once per migration,
    * the first time it reaches verified - a later regression does not decrement
@@ -889,6 +1062,8 @@ export class MigrationService {
       detail?: string;
       timestamp: string;
       previousState: MigrationState;
+      /** True only when a scan actually completed against the code. */
+      observed?: boolean;
     },
   ): Promise<VerificationReport> {
     const firstVerified = opts.state === 'verified' && migration.verified_at === undefined;
@@ -917,6 +1092,13 @@ export class MigrationService {
     if (firstVerified) {
       patch.verified_at = opts.timestamp;
     }
+    if (opts.observed === true) {
+      // A completed scan is the only thing that clears failures and resets
+      // observation health, and it stamps when the code was last seen.
+      patch.consecutive_failures = 0;
+      patch.observation_health = 'fresh';
+      patch.last_successful_scan_at = opts.timestamp;
+    }
     this.db.updateMigration(migration.id, patch);
 
     const updated: MigrationRecord = {
@@ -928,6 +1110,10 @@ export class MigrationService {
       merge_sha: opts.mergeSha ?? migration.merge_sha,
       merged_at: opts.mergedAt ?? migration.merged_at,
       verified_at: firstVerified ? opts.timestamp : migration.verified_at,
+      consecutive_failures: opts.observed === true ? 0 : migration.consecutive_failures,
+      observation_health: opts.observed === true ? 'fresh' : migration.observation_health,
+      last_successful_scan_at:
+        opts.observed === true ? opts.timestamp : migration.last_successful_scan_at,
     };
 
     if (opts.state !== opts.previousState) {
@@ -968,7 +1154,12 @@ export class MigrationService {
         );
       } catch (error) {
         logger.warn(
-          { repo: migration.repo_slug, issue: issueNumber, error: errorMessage(error) },
+          {
+            repo: migration.repo_slug,
+            issue: issueNumber,
+            error: errorMessage(error),
+            ...issueWriteHint(error),
+          },
           'Could not comment on the migration Issue',
         );
       }
@@ -986,7 +1177,12 @@ export class MigrationService {
       }
     } catch (error) {
       logger.warn(
-        { repo: migration.repo_slug, issue: issueNumber, error: errorMessage(error) },
+        {
+          repo: migration.repo_slug,
+          issue: issueNumber,
+          error: errorMessage(error),
+          ...issueWriteHint(error),
+        },
         'Could not update the migration Issue state',
       );
     }
@@ -1036,10 +1232,17 @@ export class MigrationService {
         .map(siteSummary),
       issueUrl: migration.issue_url,
       detail: migration.detail,
+      observationHealth: migration.observation_health,
+      consecutiveFailures: migration.consecutive_failures,
+      lastSuccessfulScanAt: migration.last_successful_scan_at,
     };
   }
 
-  /** Publish the funnel gauges from the database: the current state of every migration. */
+  /**
+   * Publish the funnel gauges from the database: the current state of every
+   * migration, and - separately - how recently Mantior could observe the
+   * tracked migrations of each repository.
+   */
   refreshFunnelMetrics(): void {
     migrationFunnelCount.reset();
     migrationFunnelHours.reset();
@@ -1047,6 +1250,34 @@ export class MigrationService {
       const label = gaugeState(row.state);
       migrationFunnelCount.set({ state: label }, row.count);
       migrationFunnelHours.set({ state: label }, row.hours);
+    }
+
+    // Observation health is separate from the migration state: a transient
+    // failure moves these gauges, never the funnel gauges or the Issue.
+    verificationObservationHealth.reset();
+    verificationLastSuccess.reset();
+    const health = new Map<string, Record<ObservationHealth, number>>();
+    const lastSuccess = new Map<string, number>();
+    for (const migration of this.db.listMigrations({ states: HEAD_RECHECK_STATES })) {
+      const repo = migration.repo_slug;
+      const counts = health.get(repo) ?? { fresh: 0, stale: 0, unreachable: 0 };
+      counts[migration.observation_health] += 1;
+      health.set(repo, counts);
+      const stamped = migration.last_successful_scan_at;
+      if (stamped !== undefined) {
+        const epoch = Math.floor(Date.parse(stamped) / 1000);
+        if (Number.isFinite(epoch)) {
+          lastSuccess.set(repo, Math.max(lastSuccess.get(repo) ?? 0, epoch));
+        }
+      }
+    }
+    for (const [repo, counts] of health) {
+      verificationObservationHealth.set({ repo, state: 'fresh' }, counts.fresh);
+      verificationObservationHealth.set({ repo, state: 'stale' }, counts.stale);
+      verificationObservationHealth.set({ repo, state: 'unreachable' }, counts.unreachable);
+    }
+    for (const [repo, epoch] of lastSuccess) {
+      verificationLastSuccess.set({ repo }, epoch);
     }
   }
 }

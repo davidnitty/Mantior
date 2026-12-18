@@ -9,7 +9,12 @@ import { metricsContent } from '../../metrics';
 import type { PlatformClient, RepoRef } from '../../platforms/platform';
 import type { CallSite } from '../../scanner/ast-walker';
 import { MantiorDatabase } from '../../state/database';
-import { MigrationService, type RecordProposalResult } from '../service';
+import {
+  MigrationService,
+  classifyFailure,
+  healthAfterFailures,
+  type RecordProposalResult,
+} from '../service';
 
 function baseChange(): BreakingChange {
   return {
@@ -116,11 +121,22 @@ interface Harness {
   service: MigrationService;
   client: ReturnType<typeof makeClient>;
   calls: { cloneAt: string[]; cloneUrls: string[]; cleanup: number };
-  flags: { failCloneAt: boolean; failClone: boolean; scan: (dir: string) => CallSite[] };
+  flags: {
+    failCloneAt: boolean;
+    failClone: boolean;
+    cloneAtError: string;
+    cloneError: string;
+    scan: (dir: string) => CallSite[];
+  };
+  clock: { value: Date };
 }
 
 const CLONE_ROOT = '/tmp/mantior-clone';
 const HEAD_SHA = 'head-sha-1111111111';
+const ACCESS_LOST_CLONE_ERROR =
+  "fatal: unable to access 'https://github.com/acme/web.git/': The requested URL returned error: 403";
+const TRANSIENT_CLONE_ERROR =
+  "fatal: unable to access 'https://github.com/acme/web.git/': The requested URL returned error: 502";
 
 function createHarness(
   db: MantiorDatabase,
@@ -131,15 +147,18 @@ function createHarness(
   const flags: Harness['flags'] = {
     failCloneAt: false,
     failClone: false,
+    cloneAtError: ACCESS_LOST_CLONE_ERROR,
+    cloneError: ACCESS_LOST_CLONE_ERROR,
     scan: () => [],
   };
+  const clock = { value: new Date('2026-03-01T12:00:00.000Z') };
   const service = new MigrationService({
     db,
     cloner: {
       clone: async (url: string) => {
         calls.cloneUrls.push(url);
         if (flags.failClone) {
-          throw new Error('clone failed');
+          throw new Error(flags.cloneError);
         }
         return CLONE_ROOT;
       },
@@ -147,7 +166,7 @@ function createHarness(
         calls.cloneUrls.push(url);
         calls.cloneAt.push(sha);
         if (flags.failCloneAt) {
-          throw new Error('clone failed at merge commit');
+          throw new Error(flags.cloneAtError);
         }
         return CLONE_ROOT;
       },
@@ -160,9 +179,9 @@ function createHarness(
       findCallSites: async (dir: string) => flags.scan(dir),
     },
     clientFor: options.clientFor ?? (() => client.client),
-    now: () => new Date('2026-03-01T12:00:00.000Z'),
+    now: () => clock.value,
   });
-  return { service, client, calls, flags };
+  return { service, client, calls, flags, clock };
 }
 
 async function propose(
@@ -478,6 +497,8 @@ describe('MigrationService', () => {
     const migration = db.getMigrationByPr('acme/web-unverifiable', 7);
     expect(migration?.state).toBe('unverifiable');
     expect(migration?.merge_sha).toBe('merge-sha-dead');
+    expect(migration?.observation_health).toBe('unreachable');
+    expect(migration?.consecutive_failures).toBe(1);
 
     const comment = h.client.state.comments[0]?.body ?? '';
     expect(comment).toContain('Unverifiable');
@@ -576,6 +597,8 @@ describe('MigrationService', () => {
 
     expect(report.migrations[0]?.state).toBe('unverifiable');
     expect(db.getMigrationByPr('acme/web-noread', 7)?.state).toBe('unverifiable');
+    expect(db.getMigrationByPr('acme/web-noread', 7)?.observation_health).toBe('unreachable');
+    expect(db.getMigrationByPr('acme/web-noread', 7)?.consecutive_failures).toBe(1);
     expect(h.client.state.comments.some(item => item.body.includes('Unverifiable'))).toBe(true);
     const states = h.client.state.issueStates.filter(item => item.number === 100);
     expect(states[states.length - 1]?.state).toBe('open');
@@ -723,5 +746,301 @@ describe('MigrationService', () => {
     const content = await metricsContent();
     expect(content).toContain('mantior_migration_funnel_count{state="merged"}');
     expect(content).not.toContain('state="merged_unverified"');
+  });
+
+  it('keeps verified migrations verified when HEAD re-checks fail transiently, degrading only observation health', async () => {
+    const h = createHarness(db);
+    const change = baseChange();
+    const slug = 'acme/web-transient-head';
+    await propose(h, slug, {
+      callSites: [siteAt('/repo', 'src/a.ts', 10, change, 'listCustomers')],
+      fixedFiles: ['src/a.ts'],
+      changes: [change],
+    });
+    h.flags.scan = () => [];
+    await h.service.verifyMerged(slug, 7, 'merge-sha-th');
+    const commentsAfterVerify = h.client.state.comments.length;
+    expect(db.getMigrationByPr(slug, 7)?.observation_health).toBe('fresh');
+    expect(db.getMigrationByPr(slug, 7)?.consecutive_failures).toBe(0);
+    expect(db.getMigrationByPr(slug, 7)?.last_successful_scan_at).toBe('2026-03-01T12:00:00.000Z');
+    expect(
+      h.client.state.issueStates.filter(item => item.number === 100 && item.state === 'closed'),
+    ).toHaveLength(1);
+
+    h.clock.value = new Date('2026-03-01T12:05:00.000Z');
+    h.flags.failClone = true;
+    h.flags.cloneError = TRANSIENT_CLONE_ERROR;
+
+    const first = await h.service.verifyHead(slug);
+    expect(first.migrations[0]?.state).toBe('verified');
+    expect(first.migrations[0]?.observationHealth).toBe('fresh');
+    expect(first.migrations[0]?.consecutiveFailures).toBe(1);
+    let stored = db.getMigrationByPr(slug, 7);
+    expect(stored?.state).toBe('verified');
+    expect(stored?.observation_health).toBe('fresh');
+    expect(stored?.consecutive_failures).toBe(1);
+    expect(stored?.last_successful_scan_at).toBe('2026-03-01T12:00:00.000Z');
+    expect(h.client.state.comments).toHaveLength(commentsAfterVerify);
+    expect(
+      h.client.state.issueStates.filter(item => item.number === 100 && item.state === 'open'),
+    ).toHaveLength(0);
+
+    const second = await h.service.verifyHead(slug);
+    expect(second.migrations[0]?.state).toBe('verified');
+    expect(second.migrations[0]?.observationHealth).toBe('stale');
+    expect(second.migrations[0]?.consecutiveFailures).toBe(2);
+    expect(db.getMigrationByPr(slug, 7)?.state).toBe('verified');
+    expect(db.getMigrationByPr(slug, 7)?.observation_health).toBe('stale');
+    expect(
+      await metricValue(
+        'mantior_verification_observation_health',
+        'repo="' + slug + '",state="stale"',
+      ),
+    ).toBe(1);
+
+    for (let i = 0; i < 3; i += 1) {
+      await h.service.verifyHead(slug);
+    }
+    stored = db.getMigrationByPr(slug, 7);
+    expect(stored?.state).toBe('verified');
+    expect(stored?.consecutive_failures).toBe(5);
+    expect(stored?.observation_health).toBe('unreachable');
+    expect(h.client.state.comments).toHaveLength(commentsAfterVerify);
+    expect(
+      h.client.state.issueStates.filter(item => item.number === 100 && item.state === 'open'),
+    ).toHaveLength(0);
+    expect(
+      await metricValue(
+        'mantior_verification_observation_health',
+        'repo="' + slug + '",state="fresh"',
+      ),
+    ).toBe(0);
+    expect(
+      await metricValue(
+        'mantior_verification_observation_health',
+        'repo="' + slug + '",state="unreachable"',
+      ),
+    ).toBe(1);
+    expect(
+      await metricValue(
+        'mantior_verification_last_success_timestamp_seconds',
+        'repo="' + slug + '"',
+      ),
+    ).toBe(Math.floor(Date.parse('2026-03-01T12:00:00.000Z') / 1000));
+
+    h.clock.value = new Date('2026-03-01T12:10:00.000Z');
+    h.flags.failClone = false;
+    const recovered = await h.service.verifyHead(slug);
+    expect(recovered.migrations[0]?.state).toBe('verified');
+    expect(recovered.migrations[0]?.observationHealth).toBe('fresh');
+    expect(recovered.migrations[0]?.consecutiveFailures).toBe(0);
+    expect(recovered.migrations[0]?.lastSuccessfulScanAt).toBe('2026-03-01T12:10:00.000Z');
+    stored = db.getMigrationByPr(slug, 7);
+    expect(stored?.state).toBe('verified');
+    expect(stored?.observation_health).toBe('fresh');
+    expect(stored?.consecutive_failures).toBe(0);
+    expect(stored?.last_successful_scan_at).toBe('2026-03-01T12:10:00.000Z');
+    expect(h.client.state.comments).toHaveLength(commentsAfterVerify);
+    expect(
+      await metricValue(
+        'mantior_verification_observation_health',
+        'repo="' + slug + '",state="fresh"',
+      ),
+    ).toBe(1);
+    expect(
+      await metricValue(
+        'mantior_verification_last_success_timestamp_seconds',
+        'repo="' + slug + '"',
+      ),
+    ).toBe(Math.floor(Date.parse('2026-03-01T12:10:00.000Z') / 1000));
+  });
+
+  it('keeps a verified migration verified when the HEAD scan fails transiently', async () => {
+    const h = createHarness(db);
+    const change = baseChange();
+    const slug = 'acme/web-head-scan';
+    await propose(h, slug, {
+      callSites: [siteAt('/repo', 'src/a.ts', 10, change, 'listCustomers')],
+      fixedFiles: ['src/a.ts'],
+      changes: [change],
+    });
+    h.flags.scan = () => [];
+    await h.service.verifyMerged(slug, 7, 'merge-sha-hs');
+    const commentsAfterVerify = h.client.state.comments.length;
+
+    h.flags.scan = () => {
+      throw new Error('ENOENT: scanner failed to read source file');
+    };
+    const report = await h.service.verifyHead(slug);
+
+    expect(report.migrations[0]?.state).toBe('verified');
+    expect(report.migrations[0]?.consecutiveFailures).toBe(1);
+    expect(db.getMigrationByPr(slug, 7)?.state).toBe('verified');
+    expect(db.getMigrationByPr(slug, 7)?.observation_health).toBe('fresh');
+    expect(h.client.state.comments).toHaveLength(commentsAfterVerify);
+  });
+
+  it('keeps merged_unverified on transient merge-scan failures and demotes only on access loss', async () => {
+    const h = createHarness(db);
+    const change = baseChange();
+    const slug = 'acme/web-merge-transient';
+    await propose(h, slug, {
+      callSites: [siteAt('/repo', 'src/a.ts', 10, change, 'listCustomers')],
+      fixedFiles: ['src/a.ts'],
+      changes: [change],
+    });
+    h.flags.failCloneAt = true;
+    h.flags.cloneAtError = TRANSIENT_CLONE_ERROR;
+
+    const report = await h.service.verifyMerged(slug, 7, 'merge-sha-mt');
+    expect(report?.state).toBe('merged_unverified');
+    expect(report?.observationHealth).toBe('fresh');
+    expect(report?.consecutiveFailures).toBe(1);
+    expect(report?.sha).toBe('merge-sha-mt');
+    const migration = db.getMigrationByPr(slug, 7);
+    expect(migration?.state).toBe('merged_unverified');
+    expect(migration?.merged_at).toBe('2026-03-01T12:00:00.000Z');
+    expect(migration?.verified_at).toBeUndefined();
+    expect(migration?.consecutive_failures).toBe(1);
+    expect(migration?.observation_health).toBe('fresh');
+    expect(db.getMigrationSites(report?.migrationId ?? 0).map(site => site.state)).toEqual([
+      'merged_unverified',
+    ]);
+    expect(h.client.state.comments).toHaveLength(0);
+    expect(h.client.state.issueStates).toHaveLength(0);
+
+    h.clock.value = new Date('2026-03-01T12:05:00.000Z');
+    const second = await h.service.verifyMerged(slug, 7, 'merge-sha-mt');
+    expect(second?.state).toBe('merged_unverified');
+    expect(second?.observationHealth).toBe('stale');
+    expect(second?.consecutiveFailures).toBe(2);
+    expect(h.client.state.comments).toHaveLength(0);
+
+    h.clock.value = new Date('2026-03-01T12:10:00.000Z');
+    h.flags.cloneAtError = ACCESS_LOST_CLONE_ERROR;
+    const lost = await h.service.verifyMerged(slug, 7, 'merge-sha-mt');
+    expect(lost?.state).toBe('unverifiable');
+    expect(lost?.observationHealth).toBe('unreachable');
+    expect(lost?.consecutiveFailures).toBe(3);
+    expect(h.client.state.comments).toHaveLength(1);
+    expect(h.client.state.comments[0]?.body).toContain('Unverifiable');
+    expect(h.client.state.issueStates).toContainEqual({ number: 100, state: 'open' });
+
+    h.clock.value = new Date('2026-03-01T12:15:00.000Z');
+    h.flags.failCloneAt = false;
+    h.flags.scan = () => [];
+    const verified = await h.service.verifyMerged(slug, 7, 'merge-sha-mt');
+    expect(verified?.state).toBe('verified');
+    expect(verified?.observationHealth).toBe('fresh');
+    expect(verified?.consecutiveFailures).toBe(0);
+    expect(verified?.lastSuccessfulScanAt).toBe('2026-03-01T12:15:00.000Z');
+    const settled = db.getMigrationByPr(slug, 7);
+    expect(settled?.state).toBe('verified');
+    expect(settled?.observation_health).toBe('fresh');
+    expect(settled?.consecutive_failures).toBe(0);
+    expect(settled?.last_successful_scan_at).toBe('2026-03-01T12:15:00.000Z');
+  });
+
+  it('treats a transient scan failure at the merge commit as observation health only', async () => {
+    const h = createHarness(db);
+    const change = baseChange();
+    const slug = 'acme/web-merge-scan';
+    await propose(h, slug, {
+      callSites: [siteAt('/repo', 'src/a.ts', 10, change, 'listCustomers')],
+      fixedFiles: ['src/a.ts'],
+      changes: [change],
+    });
+    h.flags.scan = () => {
+      throw new Error('ENOENT: scanner failed to read source file');
+    };
+
+    const report = await h.service.verifyMerged(slug, 7, 'merge-sha-ms');
+    expect(report?.state).toBe('merged_unverified');
+    expect(report?.consecutiveFailures).toBe(1);
+    expect(report?.observationHealth).toBe('fresh');
+    expect(db.getMigrationByPr(slug, 7)?.state).toBe('merged_unverified');
+    expect(h.client.state.comments).toHaveLength(0);
+    expect(h.client.state.issueStates).toHaveLength(0);
+
+    h.flags.scan = () => [];
+    const verified = await h.service.verifyMerged(slug, 7, 'merge-sha-ms');
+    expect(verified?.state).toBe('verified');
+    expect(verified?.consecutiveFailures).toBe(0);
+    expect(verified?.observationHealth).toBe('fresh');
+  });
+
+  it('keeps merged_unverified when the merge SHA is unavailable and only degrades health', async () => {
+    const h = createHarness(db);
+    const change = baseChange();
+    const slug = 'acme/web-nosha';
+    await propose(h, slug, {
+      callSites: [siteAt('/repo', 'src/a.ts', 10, change, 'listCustomers')],
+      fixedFiles: ['src/a.ts'],
+      changes: [change],
+    });
+
+    // No pull request entry: getPullRequest throws, leaving the SHA unavailable.
+    const report = await h.service.verifyMerged(slug, 7);
+
+    expect(report?.state).toBe('merged_unverified');
+    expect(report?.consecutiveFailures).toBe(1);
+    expect(report?.observationHealth).toBe('fresh');
+    expect(h.client.state.comments).toHaveLength(0);
+    expect(h.client.state.issueStates).toHaveLength(0);
+    const migration = db.getMigrationByPr(slug, 7);
+    expect(migration?.state).toBe('merged_unverified');
+    expect(migration?.merge_sha).toBeUndefined();
+    expect(db.getMigrationSites(report?.migrationId ?? 0).map(site => site.state)).toEqual([
+      'merged_unverified',
+    ]);
+  });
+});
+
+describe('classifyFailure', () => {
+  it('treats 401, 403 and 404 statuses as access loss', () => {
+    expect(classifyFailure({ status: 401 })).toBe('access_lost');
+    expect(classifyFailure({ status: 403 })).toBe('access_lost');
+    expect(classifyFailure({ status: 404 })).toBe('access_lost');
+    expect(classifyFailure({ response: { status: 404 } })).toBe('access_lost');
+    expect(classifyFailure({ statusCode: 403 })).toBe('access_lost');
+  });
+
+  it('treats 5xx, 429, timeouts and unknown errors as transient', () => {
+    expect(classifyFailure({ status: 500 })).toBe('transient');
+    expect(classifyFailure({ status: 502 })).toBe('transient');
+    expect(classifyFailure({ status: 429 })).toBe('transient');
+    expect(classifyFailure(new Error('ETIMEDOUT connecting to github.com'))).toBe('transient');
+    expect(classifyFailure(new Error('socket hang up'))).toBe('transient');
+    expect(classifyFailure(new Error('fatal: the remote end hung up unexpectedly'))).toBe(
+      'transient',
+    );
+    expect(classifyFailure(undefined)).toBe('transient');
+  });
+
+  it('reads the access-loss message shapes git and platform APIs emit', () => {
+    expect(classifyFailure(new Error(ACCESS_LOST_CLONE_ERROR))).toBe('access_lost');
+    expect(
+      classifyFailure(new Error('remote: Repository not found.\nfatal: repository not found')),
+    ).toBe('access_lost');
+    expect(
+      classifyFailure(
+        new Error('fatal: could not read Username for host: terminal prompts disabled'),
+      ),
+    ).toBe('access_lost');
+    expect(classifyFailure(new Error('HttpError: Resource not accessible by integration'))).toBe(
+      'access_lost',
+    );
+    expect(classifyFailure(new Error('fatal: Authentication failed for url'))).toBe('access_lost');
+    expect(classifyFailure(new Error('remote: Permission to acme/web.git denied to bot'))).toBe(
+      'access_lost',
+    );
+  });
+
+  it('maps consecutive failure counts to observation health', () => {
+    expect(healthAfterFailures(0)).toBe('fresh');
+    expect(healthAfterFailures(1)).toBe('fresh');
+    expect(healthAfterFailures(2)).toBe('stale');
+    expect(healthAfterFailures(4)).toBe('stale');
+    expect(healthAfterFailures(5)).toBe('unreachable');
   });
 });
