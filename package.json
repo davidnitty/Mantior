@@ -1,6 +1,6 @@
 {
   "name": "mantior",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "See your API's blast radius before you ship. Mantior maps who still calls a changing API, opens migration PRs, and verifies after merge that every call site is gone.",
   "license": "MIT",
   "repository": {
