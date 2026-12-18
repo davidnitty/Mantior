@@ -268,7 +268,7 @@ and `mantior_verification_last_success_timestamp_seconds{repo}`.
 
 - GitHub webhooks are **HMAC-SHA256 verified** (constant-time) — fail-closed in production (`GITHUB_WEBHOOK_SECRET`).
 - GitHub App permissions are least-privilege: `contents: read`, `pull_requests: write` and `issues: write`. The tracking Issue lifecycle is best-effort: without `issues: write` verification still records every state in SQLite, and the missing permission is logged as a warning naming `issues: write`.
-- **Supply chain** — every published npm version is built in GitHub Actions and published with provenance: the package carries **npm publish attestations** and **SLSA provenance v1** on the registry. Container images are built for `linux/amd64` and `linux/arm64` and published to GHCR under **one multi-arch manifest digest**, so the version tags (`1.5.0`, `1.5`, `latest`, `sha-…`) all resolve to the same image.
+- **Supply chain** — published releases are built in GitHub Actions and published with provenance: v1.5.0 (and v1.4.0) carry **npm publish attestations** and **SLSA provenance v1** on the registry. Container images are built for `linux/amd64` and `linux/arm64` and published to GHCR under **one multi-arch manifest digest**, so the version tags (`1.5.0`, `1.5`, `latest`, `sha-…`) all resolve to the same image.
 - **No consumer source code is stored** — clones are ephemeral temp dirs, cleaned up after each run.
 - **Nothing hangs forever** — every consumer operation runs under a timeout, and a timeout fails that consumer loudly instead of stalling the run.
 - **Nothing floods a consumer** — the pull requests one repository may receive, and the approval actions one approver may make, are capped.
