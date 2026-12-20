@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mantior discover --org` no longer misclassifies small repositories as empty.** GitHub calculates repository `size` lazily and in kilobytes, so small and freshly created repositories can report `size: 0` while containing commits and files; discovery treated `size === 0` as proof of emptiness and skipped them before cloning, missing their call sites. Repositories reported with `size: 0` are now cloned without `--branch` (a branch-named clone fails on a truly empty repository) and classified from the checkout: no root entries is reported as `empty`, otherwise manifest detection and scanning run normally.
+
 ## [1.6.0] - 2026-12-20
 
 ### Added

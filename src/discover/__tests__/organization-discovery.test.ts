@@ -87,7 +87,7 @@ function makeSite(
 
 const listOrganizationRepositories = jest.fn<(org: string) => Promise<OrganizationRepository[]>>();
 const authenticatedRemoteUrl = jest.fn<(ref: RepoRef, owner: string) => string>();
-const clone = jest.fn<(url: string, branch: string) => Promise<string>>();
+const clone = jest.fn<(url: string, branch?: string) => Promise<string>>();
 const cleanup = jest.fn<(dir: string) => Promise<void>>();
 const findCallSites =
   jest.fn<(repoPath: string, changes: BreakingChange[], language: string) => Promise<CallSite[]>>();
@@ -109,6 +109,7 @@ describe('discoverOrganization', () => {
       admin: ['requirements.txt'],
       svc: ['go.mod'],
       pkg: ['package.json'],
+      empty: [],
     };
     listOrganizationRepositories.mockResolvedValue([]);
     authenticatedRemoteUrl.mockImplementation(
@@ -144,10 +145,9 @@ describe('discoverOrganization', () => {
     }
   });
 
-  it('skips archived, forked, disabled and empty repositories without cloning them', async () => {
+  it('skips archived, forked and disabled repositories without cloning them', async () => {
     listOrganizationRepositories.mockResolvedValue([
       repo({ name: 'web' }),
-      repo({ name: 'empty', size: 0 }),
       repo({ name: 'archived', archived: true }),
       repo({ name: 'fork', fork: true }),
       repo({ name: 'disabled', disabled: true }),
@@ -165,14 +165,12 @@ describe('discoverOrganization', () => {
     expect(report.repositories.map(entry => entry.fullName)).toEqual([
       'acme/archived',
       'acme/disabled',
-      'acme/empty',
       'acme/fork',
       'acme/web',
     ]);
     expect(report.skipped).toEqual([
       { fullName: 'acme/archived', reason: 'archived' },
       { fullName: 'acme/disabled', reason: 'disabled' },
-      { fullName: 'acme/empty', reason: 'empty' },
       { fullName: 'acme/fork', reason: 'fork' },
     ]);
     const archived = report.repositories.find(entry => entry.fullName === 'acme/archived');
@@ -184,17 +182,96 @@ describe('discoverOrganization', () => {
       'main',
     );
     expect(report.summary).toEqual({
-      listed: 5,
+      listed: 4,
       scanned: 1,
       withCallSites: 0,
       clean: 1,
       unverifiable: 0,
-      skipped: 4,
+      skipped: 3,
       callSites: 0,
       astCallSites: 0,
       regexMatches: 0,
     });
     expect(report.limits).toHaveLength(5);
+  });
+
+  it('detects an empty repository from a branchless clone and skips it without scanning', async () => {
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'empty', size: 0 })]);
+
+    const report = await discoverOrganization(
+      { org: 'acme', changes: [removedEmail] },
+      { client, cloner, walker },
+    );
+
+    expect(report.repositories[0]).toMatchObject({
+      fullName: 'acme/empty',
+      status: 'skipped',
+      skipReason: 'empty',
+      callSites: [],
+    });
+    expect(report.skipped).toEqual([{ fullName: 'acme/empty', reason: 'empty' }]);
+    expect(clone).toHaveBeenCalledWith(
+      'https://x-access-token:secret-token@github.com/acme/empty.git',
+      undefined,
+    );
+    expect(findCallSites).not.toHaveBeenCalled();
+    expect(scannerAvailable).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(report.summary).toEqual({
+      listed: 1,
+      scanned: 0,
+      withCallSites: 0,
+      clean: 0,
+      unverifiable: 0,
+      skipped: 1,
+      callSites: 0,
+      astCallSites: 0,
+      regexMatches: 0,
+    });
+  });
+
+  it('scans a repository reported with size 0 instead of skipping it as empty', async () => {
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'web', size: 0 })]);
+    findCallSites.mockImplementation(async (repoPath: string) => [
+      makeSite(repoPath, 'src/client.ts', 11, removedEmail),
+    ]);
+
+    const report = await discoverOrganization(
+      { org: 'acme', changes: [removedEmail] },
+      { client, cloner, walker },
+    );
+
+    const web = report.repositories[0];
+    expect(web).toMatchObject({
+      fullName: 'acme/web',
+      status: 'call_sites',
+      manifest: 'package.json',
+      language: 'typescript',
+      scanner: 'ast',
+    });
+    expect(web?.callSites).toEqual([
+      {
+        file: 'src/client.ts',
+        line: 11,
+        target: 'email',
+        changeType: 'property_removed',
+        message: 'Property "email" was removed.',
+      },
+    ]);
+    expect(clone).toHaveBeenCalledWith(
+      'https://x-access-token:secret-token@github.com/acme/web.git',
+      undefined,
+    );
+    expect(findCallSites).toHaveBeenCalledTimes(1);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(report.summary).toMatchObject({
+      listed: 1,
+      scanned: 1,
+      withCallSites: 1,
+      skipped: 0,
+      callSites: 1,
+      astCallSites: 1,
+    });
   });
 
   it('scans each candidate in its manifest language and reports normalized call sites', async () => {
