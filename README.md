@@ -291,6 +291,7 @@ npm run build        # tsc → dist/
 - [User documentation](docs/index.md)
 - [Architecture](docs/architecture.md)
 - [Resume map](docs/resume-map.md) — what runs, what is built but idle, and the order to rejoin them
+- [Fixture organization](docs/fixture-org.md) — the `mantior-labs` live fixture org for `discover` and the verification loop, and how to reset it
 
 ## Roadmap
 

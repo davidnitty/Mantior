@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+/**
+ * Reset the mantior-labs fixture organization to its documented seed state.
+ *
+ * Usage: GITHUB_TOKEN=... node scripts/reset-fixture-org.mjs [--dry-run]
+ * Token: classic 'repo' scope (or equivalent) with write access to the two
+ * fixture repositories. MANTIOR_FIXTURE_ORG overrides the organization name.
+ *
+ * Restores every seed file, removes the temporary size-probe file, closes
+ * open [Mantior] tracking Issues and migration PRs, and deletes leftover
+ * mantior/auto-fix-* branches. Merged PRs and closed Issues stay as history.
+ * See docs/fixture-org.md.
+ */
+const API = 'https://api.github.com';
+const TOKEN = process.env.GITHUB_TOKEN ?? '';
+const ORG = process.env.MANTIOR_FIXTURE_ORG ?? 'mantior-labs';
+const DRY_RUN = process.argv.includes('--dry-run');
+
+if (TOKEN === '') {
+  console.error('GITHUB_TOKEN is required (repo write access to the fixture repositories).');
+  process.exit(1);
+}
+
+const SEEDS = {
+  'web-checkout': {
+    'package.json': `{
+  "name": "web-checkout",
+  "version": "1.0.0",
+  "private": true
+}
+`,
+    'tsconfig.json': `{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "commonjs",
+    "strict": true
+  }
+}
+`,
+    'README.md': `# web-checkout
+
+Live fixture for mantior discover and the verification loop (TypeScript consumer).
+Seed state and reset instructions live in docs/fixture-org.md in the Mantior repository.
+`,
+    'src/client.ts': `export interface User {
+  id: string;
+  email: string;
+  name: string;
+}
+
+export async function loadCurrentUser(apiClient: {
+  get(path: string): Promise<{ data: User }>;
+}): Promise<string> {
+  const response = await apiClient.get('/users/me');
+  return response.data.email;
+}
+`,
+    'src/users.ts': `import type { User } from './client';
+
+export function extractEmail(response: { data: User }): string {
+  const { email, } = response;
+  return email;
+}
+`,
+  },
+  'docs-portal': {
+    'README.md': `# docs-portal
+
+Live fixture for mantior discover --org mantior-labs (documentation only, no root manifest):
+the repository is reported as skipped: no_manifest, never as clean.
+`,
+  },
+};
+
+const DELETE_PATHS = { 'web-checkout': ['data/seed.txt'] };
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function request(method, path, options) {
+  const body = options && options.body;
+  const allow404 = options && options.allow404;
+  const url = API + path;
+  let lastError;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      const headers = {
+        Authorization: 'Bearer ' + TOKEN,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'mantior-fixture-reset',
+      };
+      if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      if (allow404 && response.status === 404) {
+        return undefined;
+      }
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(method + ' ' + path + ' -> ' + response.status + ' ' + text.slice(0, 200));
+      }
+      if (response.status === 204) {
+        return undefined;
+      }
+      return await response.json();
+    } catch (error) {
+      lastError = error;
+      if (attempt < 4) {
+        await sleep(1500 * attempt);
+      }
+    }
+  }
+  throw lastError;
+}
+
+function encode(text) {
+  return Buffer.from(text, 'utf8').toString('base64');
+}
+
+function decode(base64) {
+  return Buffer.from(String(base64).split('\n').join(''), 'base64').toString('utf8');
+}
+
+async function resetFile(repo, filePath, content) {
+  const existing = await request('GET', '/repos/' + ORG + '/' + repo + '/contents/' + filePath + '?ref=main', { allow404: true });
+  if (existing && decode(existing.content) === content) {
+    console.log('unchanged ' + repo + '/' + filePath);
+    return;
+  }
+  console.log((DRY_RUN ? 'would restore ' : 'restoring ') + repo + '/' + filePath);
+  if (DRY_RUN) {
+    return;
+  }
+  const body = { message: 'fixture reset: restore seed ' + filePath, content: encode(content), branch: 'main' };
+  if (existing) {
+    body.sha = existing.sha;
+  }
+  await request('PUT', '/repos/' + ORG + '/' + repo + '/contents/' + filePath, { body });
+}
+
+async function removeFile(repo, filePath) {
+  const existing = await request('GET', '/repos/' + ORG + '/' + repo + '/contents/' + filePath + '?ref=main', { allow404: true });
+  if (!existing) {
+    return;
+  }
+  console.log((DRY_RUN ? 'would remove ' : 'removing ') + repo + '/' + filePath);
+  if (DRY_RUN) {
+    return;
+  }
+  await request('DELETE', '/repos/' + ORG + '/' + repo + '/contents/' + filePath, {
+    body: { message: 'fixture reset: remove ' + filePath, sha: existing.sha, branch: 'main' },
+  });
+}
+
+async function closeMantiorIssues(repo) {
+  const issues = await request('GET', '/repos/' + ORG + '/' + repo + '/issues?state=open&per_page=100');
+  for (const issue of Array.isArray(issues) ? issues : []) {
+    if (issue.pull_request || !String(issue.title).startsWith('[Mantior]')) {
+      continue;
+    }
+    console.log((DRY_RUN ? 'would close ' : 'closing ') + 'Issue #' + issue.number + ' ' + issue.title);
+    if (DRY_RUN) {
+      continue;
+    }
+    await request('POST', '/repos/' + ORG + '/' + repo + '/issues/' + issue.number + '/comments', {
+      body: { body: 'Closed as part of the mantior-labs fixture reset.' },
+    });
+    await request('PATCH', '/repos/' + ORG + '/' + repo + '/issues/' + issue.number, {
+      body: { state: 'closed', state_reason: 'completed' },
+    });
+  }
+}
+
+async function closeMantiorPullRequests(repo) {
+  const pulls = await request('GET', '/repos/' + ORG + '/' + repo + '/pulls?state=open&per_page=100');
+  for (const pull of Array.isArray(pulls) ? pulls : []) {
+    const branch = String(pull.head && pull.head.ref);
+    const isFixtureOffer = String(pull.title).includes('[Mantior]') || branch.startsWith('mantior/auto-fix-');
+    if (!isFixtureOffer) {
+      continue;
+    }
+    console.log((DRY_RUN ? 'would close ' : 'closing ') + 'PR #' + pull.number + ' ' + pull.title);
+    if (DRY_RUN) {
+      continue;
+    }
+    await request('PATCH', '/repos/' + ORG + '/' + repo + '/pulls/' + pull.number, { body: { state: 'closed' } });
+  }
+  const refs = await request('GET', '/repos/' + ORG + '/' + repo + '/git/matching-refs/heads/mantior/auto-fix-', { allow404: true });
+  for (const ref of Array.isArray(refs) ? refs : []) {
+    const branch = String(ref.ref).split('refs/heads/').pop();
+    console.log((DRY_RUN ? 'would delete ' : 'deleting ') + 'branch ' + branch);
+    if (!DRY_RUN) {
+      await request('DELETE', '/repos/' + ORG + '/' + repo + '/git/refs/heads/' + branch);
+    }
+  }
+}
+
+async function main() {
+  for (const [repo, files] of Object.entries(SEEDS)) {
+    for (const [filePath, content] of Object.entries(files)) {
+      await resetFile(repo, filePath, content);
+    }
+    for (const filePath of DELETE_PATHS[repo] ?? []) {
+      await removeFile(repo, filePath);
+    }
+    await closeMantiorPullRequests(repo);
+    await closeMantiorIssues(repo);
+  }
+  console.log(DRY_RUN ? 'dry run complete: nothing was written' : 'fixture organization ' + ORG + ' reset complete');
+}
+
+main().catch(error => {
+  console.error('fixture reset failed:', error && error.message ? error.message : error);
+  process.exit(1);
+});
