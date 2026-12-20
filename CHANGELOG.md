@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`canPushDirectly` no longer turns a transient platform failure into "no push access".** A network error, timeout, rate limit (429, or a rate-limited 403 on GitHub) or 5xx during the push-permission probe used to be caught and returned as `false`, sending `mantior fix` down the fork fallback; on a private repository with forks disabled that ended in the misleading `Cannot open PR: no write access and cannot fork <owner>/<repo>`. GitHub now retries transient probe failures (3 attempts, backoff) and, if access still cannot be checked, fails the consumer with `Could not verify push access to <repo> on GitHub: <cause>`; only a definitive 403/404 from the permission endpoint returns `false`. GitLab, Bitbucket Cloud and Azure DevOps follow the same contract after `PlatformHttpClient`'s retries.
+
 ## [1.6.1] - 2026-12-20
 
 ### Fixed

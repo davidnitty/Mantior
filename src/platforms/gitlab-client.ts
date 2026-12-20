@@ -1,6 +1,6 @@
 import { logger } from '../logger';
 
-import { PlatformHttpClient } from './http';
+import { PlatformHttpClient, isTransientPlatformError, pushAccessUnverifiable } from './http';
 import type {
   CIResult,
   OpenPullRequestInput,
@@ -105,6 +105,9 @@ export class GitLabClient implements PlatformClient {
       const groupLevel = project.permissions?.group_access?.access_level ?? 0;
       return Math.max(projectLevel, groupLevel) >= DEVELOPER_ACCESS_LEVEL;
     } catch (error) {
+      if (isTransientPlatformError(error)) {
+        throw pushAccessUnverifiable('GitLab', ref.fullPath, error);
+      }
       logger.debug(
         { project: ref.fullPath, error: error instanceof Error ? error.message : error },
         'No direct push access to the GitLab project',

@@ -96,6 +96,16 @@ describe('AzureDevOpsClient', () => {
     expect(await client().canPushDirectly(ref)).toBe(false);
   });
 
+  it('reports a transient failure instead of no push access', async () => {
+    mockRequest.mockRejectedValue(
+      Object.assign(new Error('gateway'), { isAxiosError: true, response: { status: 503 } }),
+    );
+
+    await expect(client().canPushDirectly(ref)).rejects.toThrow(
+      'Could not verify push access to acme/Payments/_git/web on Azure DevOps: gateway (HTTP 503)',
+    );
+  });
+
   it('forks a repository it may not push to', async () => {
     mockByUrl({
       includePermissions: { id: 'repo-1', name: 'web', project: { name: 'Payments' } },

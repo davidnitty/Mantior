@@ -125,6 +125,67 @@ describe('GitHubClient', () => {
     expect(await client.canPushDirectly(ref)).toBe(false);
   });
 
+  it('treats a non-rate-limit 403 or 404 from the permission endpoint as no direct access', async () => {
+    const client = new GitHubClient({ token: 'token', retryDelayMs: 0 });
+
+    mockPermissionLevel.mockRejectedValueOnce(
+      Object.assign(new Error('Resource not accessible'), { status: 403 }),
+    );
+    expect(await client.canPushDirectly(ref)).toBe(false);
+
+    mockPermissionLevel.mockRejectedValueOnce(
+      Object.assign(new Error('Not Found'), { status: 404 }),
+    );
+    expect(await client.canPushDirectly(ref)).toBe(false);
+    expect(mockPermissionLevel).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a transient push-access failure and uses the answer once it recovers', async () => {
+    mockPermissionLevel
+      .mockRejectedValueOnce(Object.assign(new Error('Bad Gateway'), { status: 502 }))
+      .mockResolvedValueOnce({ data: { permission: 'write' } });
+    const client = new GitHubClient({ token: 'token', retryDelayMs: 0 });
+
+    expect(await client.canPushDirectly(ref)).toBe(true);
+    expect(mockPermissionLevel).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a rate-limited 403 as transient, not as no access', async () => {
+    mockPermissionLevel
+      .mockRejectedValueOnce(
+        Object.assign(new Error('You have exceeded a secondary rate limit'), { status: 403 }),
+      )
+      .mockResolvedValueOnce({ data: { permission: 'admin' } });
+    const client = new GitHubClient({ token: 'token', retryDelayMs: 0 });
+
+    expect(await client.canPushDirectly(ref)).toBe(true);
+    expect(mockPermissionLevel).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws instead of returning false when push access cannot be verified', async () => {
+    mockPermissionLevel.mockRejectedValue(
+      Object.assign(new Error('fetch failed'), { status: 500 }),
+    );
+    const client = new GitHubClient({ token: 'token', retryDelayMs: 0 });
+
+    await expect(client.canPushDirectly(ref)).rejects.toThrow(
+      'Could not verify push access to acme/web on GitHub: fetch failed',
+    );
+    expect(mockPermissionLevel).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not claim no access when the token itself is rejected', async () => {
+    mockGetAuthenticated.mockRejectedValue(
+      Object.assign(new Error('Bad credentials'), { status: 401 }),
+    );
+    const client = new GitHubClient({ token: 'token', retryDelayMs: 0 });
+
+    await expect(client.canPushDirectly(ref)).rejects.toThrow(
+      'Could not verify push access to acme/web on GitHub: Bad credentials',
+    );
+    expect(mockPermissionLevel).not.toHaveBeenCalled();
+  });
+
   it('falls back to a fork when it may not push directly', async () => {
     mockPermissionLevel.mockResolvedValue({ data: { permission: 'read' } });
     const client = new GitHubClient({ token: 'token' });
