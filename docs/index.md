@@ -5,6 +5,9 @@ Mantior is an AI agent that automatically fixes breaking API changes in consumer
 > New to the codebase, or picking this up after a break? Start with the
 > [resume map](resume-map.md) — it maps what runs, what is built but idle, and the
 > order to rejoin them.
+>
+> For the live fixture organization that exercises `discover` and the verification
+> loop on real GitHub, and how to reset it, see [fixture-org.md](fixture-org.md).
 
 ## What is Mantior?
 

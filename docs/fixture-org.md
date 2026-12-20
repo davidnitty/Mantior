@@ -1,0 +1,118 @@
+# Fixture organization: `mantior-labs`
+
+`mantior-labs` is the standing live fixture organization for Mantior. It exercises
+`mantior discover --org` and the verification loop (fix -> PR -> tracking Issue ->
+merge -> merge-SHA re-scan -> regression -> access loss) against real GitHub
+repositories instead of mocks. The fixtures are deliberately small and private.
+
+## Repositories
+
+| Repository | Seed state | What it exercises |
+| :--- | :--- | :--- |
+| `mantior-labs/web-checkout` | Private, default branch `main`; `README.md`, `package.json`, `tsconfig.json`, `src/client.ts`, `src/users.ts` | `mantior discover --org mantior-labs` scans it as TypeScript AST (`package.json` + `tsconfig.json`) and finds two `email` call sites (`src/client.ts:11` property access and `src/users.ts:4` destructured binding). The rename diff `email` -> `emailAddress` with a `User.email` -> `User.emailAddress` mapping gives the deterministic fixer a full fix. |
+| `mantior-labs/docs-portal` | Private, default branch `main`; `README.md` only | A manifest-less repository: `mantior discover` skips it with `no_manifest` and never counts it clean. |
+
+### Seed details
+
+- `README.md` in each repository says what the repository is for and points back to this
+  document; the reset script restores it along with the code files.
+- `src/client.ts`: `User` interface (`id`, `email`, `name`) and `response.data.email` at line 11.
+- `src/users.ts`: destructured `const { email, } = response;` at line 4 and `return email;` at line 5.
+  The trailing comma is intentional: the deterministic fixer's property regex only
+  rewrites a property name followed by one of `, ; . : = ) ]`, so a bare
+  `const { email } = response;` would leave one call site behind and produce a
+  `partial` verification instead of a full `verified` one.
+- `data/seed.txt` is a temporary ~31 KB file from the v1.6.1 `size: 0` investigation;
+  the reset script removes it. It is not a scan target.
+
+## Reset
+
+Restore both repositories to the seed state with:
+
+```bash
+GITHUB_TOKEN=<token with repo write access> node scripts/reset-fixture-org.mjs --dry-run
+GITHUB_TOKEN=<token with repo write access> node scripts/reset-fixture-org.mjs
+```
+
+The script restores every seed file (all five `web-checkout` files and the
+`docs-portal` README) on `main` through the GitHub Contents API, removes
+`web-checkout/data/seed.txt`, closes open `[Mantior]` tracking Issues, closes
+open Mantior migration PRs, and deletes leftover `mantior/auto-fix-*` branches.
+Merged PRs and closed Issues remain as history. It needs only Node >= 18 and a
+classic `repo`-scoped token (or an equivalent fine-grained token with contents and
+issues write access to both repositories). `MANTIOR_FIXTURE_ORG` overrides the
+organization name; never commit the token.
+
+## Rehearsing `mantior discover --org`
+
+Create a local OpenAPI pair where `User.email` is removed (or renamed) and a
+`mantior.yaml` with `consumers: []` and those two specs, then run:
+
+```bash
+mantior discover --org mantior-labs --json -c mantior.yaml
+```
+
+Expected clean report after a reset:
+
+- `summary`: `listed 2`, `scanned 1`, `withCallSites 1`, `clean 0`, `unverifiable 0`, `skipped 1`, `callSites 2`, `astCallSites 2`, `regexMatches 0`.
+- `web-checkout`: `status: call_sites`, manifest `package.json`, language `typescript`, scanner `ast`, sites `src/client.ts:11` and `src/users.ts:4` (target `email`).
+- `docs-portal`: `status: skipped`, `skipReason: no_manifest`.
+- `consumersToAdd`: `[{ repo: https://github.com/mantior-labs/web-checkout.git, branch: main, language: typescript, platform: github }]`.
+- `write: null`.
+
+Give the GitHub API a few retries: the network path to `api.github.com` and
+`github.com` can time out; a failed clone must show up as `unverifiable`, never as
+`clean`. If the `docs-portal` clone itself times out, that run reports `docs-portal` as
+`unverifiable` (`clone failed`) instead of `skipped: no_manifest` — observed live on
+2026-12-20, with `web-checkout` still scanned normally in the same run. Both fixture
+repositories can report `size: 0` even with files; `discover`
+clones `size: 0` repositories without `--branch` and classifies them from the checkout.
+
+## Rehearsing the verification loop
+
+1. Use a rename diff (`email` -> `emailAddress` in `User`) and a `mantior.yaml` with:
+   `api.spec` / `api.reference_url` pointing at the specs, `consumers` containing
+   `https://github.com/mantior-labs/web-checkout.git` (`main`, `typescript`, `github`),
+   `mappings: [{ old_path: User.email, new_path: User.emailAddress }]`, `rules.auto_pr: true`,
+   and `validation.enabled: false` for a fast rehearsal.
+2. Run `mantior fix -c mantior.yaml --json` with `GITHUB_TOKEN` set and a disposable
+   home (`USERPROFILE` / `HOME` pointing at a temp directory, so `~/.mantior/mantior.db`
+   is isolated; set `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and
+   `GIT_COMMITTER_EMAIL` for the PR commit).
+   It opens a migration PR (`prsOpened: 1`) and a `[Mantior]` tracking Issue; if the
+   Issue is missing, check the run log for the best-effort Issue warning (usually an
+   `issues: write` permission gap).
+3. Squash-merge the PR (`merge_method: squash`), then verify the same disposable home:
+   `mantior verify --repo mantior-labs/web-checkout --pr <number> --sha <merge_commit_sha> --json -c mantior.yaml`.
+   Expected: `state: verified`, both call sites verified, `observationHealth: fresh`,
+   the tracking Issue closes with the `Verified at <sha>` comment, and `mantior status --json`
+   reports the migration under `migrationFunnel` as `verified`.
+4. Restore the seed files on `main` (the reset script does this) and run
+   `mantior verify --repo mantior-labs/web-checkout --json -c mantior.yaml`.
+   Expected: `state: regression`, both sites `regression`, the Issue reopens with the
+   `Regression at <sha>` comment.
+5. Simulate revoked access with an invalid token (`GITHUB_TOKEN=invalid` for the verify
+   call; do not revoke or overwrite the real credential). Expected: `state: unverifiable`,
+   `verified: 0`, `observationHealth: unreachable`, the Issue stays open, and the
+   migration is never advertised as verified.
+6. Run the reset script again to leave the fixtures in their seed state.
+
+## Known limits of the fixtures
+
+- A genuinely empty repository is not part of the fixture org; the `empty` path is
+  covered by `organization-discovery.test.ts` and a local bare-repo check.
+- `docs-portal` has no code at all. `no_manifest` is a hard skip, so a manifest-less
+  repository that does contain call sites (for example a vanilla JS site) is currently
+  not scanned by `discover`.
+- The deterministic fixer does not rewrite bare shorthand destructuring (`{ email }`);
+  the fixture uses `{ email, }` so the mapping rewrite reaches every call site.
+
+## Live rehearsal record
+
+On 2026-12-20 (v1.6.1), a full live rehearsal against these fixtures produced PR #1
+and tracking Issue #2 on `mantior-labs/web-checkout`: `fix` opened both, squash merge
+`5e47e2769e27d45afc457c3ccdd39aad5a62a036` re-scanned to `verified` and closed the
+Issue, reverting the files produced `regression` and reopened the Issue, and a verify
+call with an invalid token produced `unverifiable` (never `verified`). Two transient
+clone timeouts during the merge verification kept `merged_unverified` and degraded
+observation health `fresh` -> `stale` before the successful scan restored `fresh`.
