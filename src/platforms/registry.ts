@@ -4,7 +4,12 @@ import { detectPlatform, type PlatformHints } from './detect';
 import { GitHubClient } from './github-client';
 import { GitLabClient } from './gitlab-client';
 import { instrumentPlatformClient } from './metrics';
-import type { PlatformClient, PlatformKind, RepoRef } from './platform';
+import type {
+  OrganizationDiscoveryClient,
+  PlatformClient,
+  PlatformKind,
+  RepoRef,
+} from './platform';
 
 /** The credentials a platform run may use. */
 export interface PlatformCredentialSources {
@@ -123,4 +128,25 @@ function buildPlatformClient(ref: RepoRef, security: PlatformCredentialSources):
     default:
       throw new Error(`Unsupported platform: ${platform}`);
   }
+}
+
+/** The read-only client for mantior discover --org on one platform. */
+export function createOrganizationDiscoveryClient(
+  platform: PlatformKind,
+  security: PlatformCredentialSources,
+): OrganizationDiscoveryClient {
+  if (platform !== 'github') {
+    throw new Error(
+      'Organization discovery is not available for ' +
+        platform +
+        ' yet; --platform github is supported today.',
+    );
+  }
+  const token = resolveToken('github', security);
+  if (token === '') {
+    throw new Error(
+      'No GitHub token configured for organization discovery. Set GITHUB_TOKEN or security.github_token in mantior.yaml.',
+    );
+  }
+  return new GitHubClient({ token, baseUrl: security.github_base_url });
 }

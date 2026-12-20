@@ -5,7 +5,13 @@ import { BitbucketClient } from '../bitbucket-client';
 import { GitHubClient } from '../github-client';
 import { GitLabClient } from '../gitlab-client';
 import type { RepoRef } from '../platform';
-import { createPlatformClient, hasAnyToken, resolveRepo, resolveToken } from '../registry';
+import {
+  createOrganizationDiscoveryClient,
+  createPlatformClient,
+  hasAnyToken,
+  resolveRepo,
+  resolveToken,
+} from '../registry';
 
 const githubRef: RepoRef = {
   platform: 'github',
@@ -151,5 +157,34 @@ describe('createPlatformClient', () => {
 
     expect(client).toBeInstanceOf(AzureDevOpsClient);
     expect(client.platform).toBe('azuredevops');
+  });
+});
+
+describe('createOrganizationDiscoveryClient', () => {
+  it('creates a GitHub discovery client from the configured token', () => {
+    const client = createOrganizationDiscoveryClient('github', { github_token: 'token' });
+
+    expect(typeof client.listOrganizationRepositories).toBe('function');
+    expect(client.authenticatedRemoteUrl(githubRef, 'acme')).toBe(
+      'https://x-access-token:token@github.com/acme/web.git',
+    );
+  });
+
+  it('fails without a GitHub token', () => {
+    const github = process.env.GITHUB_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    try {
+      expect(() => createOrganizationDiscoveryClient('github', {})).toThrow(
+        /No GitHub token configured for organization discovery/,
+      );
+    } finally {
+      process.env.GITHUB_TOKEN = github;
+    }
+  });
+
+  it('rejects platforms that do not support organization discovery yet', () => {
+    expect(() => createOrganizationDiscoveryClient('gitlab', { gitlab_token: 'token' })).toThrow(
+      /Organization discovery is not available for gitlab yet/,
+    );
   });
 });

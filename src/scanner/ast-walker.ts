@@ -83,6 +83,18 @@ export class ASTWalker {
     }
   }
 
+  /**
+   * Whether the scanner for a language can run in this environment. Python
+   * needs a local interpreter; a missing one must make a repository
+   * unverifiable instead of quietly reporting zero call sites.
+   */
+  scannerAvailable(language: string): Promise<boolean> {
+    if (language !== 'python') {
+      return Promise.resolve(true);
+    }
+    return this.pythonWalker.isAvailable();
+  }
+
   // ──────────────────────────────────────────────
   // TYPESCRIPT / JAVASCRIPT
   // ──────────────────────────────────────────────

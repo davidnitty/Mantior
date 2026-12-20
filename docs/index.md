@@ -134,11 +134,30 @@ mantior status
 | `mantior init` | Generates a sample `mantior.yaml` |
 | `mantior validate` | Checks config syntax and required fields |
 | `mantior scan` | Lists breaking changes (read-only) |
+| `mantior discover --org <org>` | Lists organization repos via the REST repositories API, scans manifest-matched candidates for call sites, and offers to add consumers (`--json`, `--write`; GitHub only) |
 | `mantior fix` | Fixes changes and opens PRs |
 | `mantior status` | Shows historical metrics and health |
 | `mantior logs` | Shows recent activity |
 | `mantior autonomy` | Manage autonomy level (1-5) and view decisions |
 | `mantior server` | Runs as a daemon (health + metrics + webhooks + `/api` surface) |
+
+### Organization Discovery
+
+```bash
+mantior discover --org acme            # report only
+mantior discover --org acme --json     # machine-readable report
+mantior discover --org acme --write    # also merge discovered consumers into mantior.yaml
+```
+
+`mantior discover` is GitHub-organization-only today and needs a token that
+can read the organization's repositories (`GITHUB_TOKEN` or
+`security.github_token`). It lists repositories with the REST repositories API
+(no code search), scans only repositories whose root contains a recognized
+manifest, and scans them on their default branch. Results separate
+AST-confirmed call sites from regex fallback matches that need review;
+repositories that cannot be inspected are reported as `unverifiable`, never
+clean. `--write` rewrites `mantior.yaml` from its parsed YAML, so comments are
+not preserved; on an interactive terminal the CLI asks first.
 
 ## Daemon Endpoints
 
