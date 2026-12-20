@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-20
+
 ### Added
 
 - **`mantior discover --org <org>`** - organization-scoped consumer onboarding. Lists the organization's repositories through the REST repositories API (5,000 requests/hour, paginated at 100 per page, no code-search ceiling), filters candidates by a recognized root manifest (package.json/tsconfig -> TypeScript/JavaScript, Python manifests -> Python, go.mod -> Go, Maven/Gradle -> Java, Gemfile -> Ruby), shallow-clones each candidate at its default branch and runs the existing call-site scanner for the searchable change types (`property_removed`, `property_renamed`, `schema_renamed`). The report separates `AST-confirmed` call sites from `regex fallback - review` matches, lists skipped repositories (archived, fork, disabled, empty, no manifest), reports repositories that cannot be inspected as `unverifiable` (never clean), and names what it cannot see (monorepo subdirectories, non-default branches, runtime traffic, unsupported languages). Repositories with call sites that are not yet in `mantior.yaml` are offered as consumers; `--write` (or a `y` answer at the TTY prompt) merges them into `mantior.yaml`, matching existing entries by normalized owner/name and disclosing that the YAML rewrite does not preserve comments. `--json` emits the full report including the write result. `--platform` is GitHub-only today.
