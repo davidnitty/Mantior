@@ -41,7 +41,10 @@ open Mantior migration PRs, and deletes leftover `mantior/auto-fix-*` branches.
 Merged PRs and closed Issues remain as history. It needs only Node >= 18 and a
 classic `repo`-scoped token (or an equivalent fine-grained token with contents and
 issues write access to both repositories). `MANTIOR_FIXTURE_ORG` overrides the
-organization name; never commit the token.
+organization name (any organization other than `mantior-labs` also needs `--force`);
+never commit the token. A `PUT`/`DELETE` whose response is lost to a network timeout
+is re-checked against the file contents, so a retry does not abort on its own first
+write.
 
 ## Rehearsing `mantior discover --org`
 
@@ -64,8 +67,9 @@ Give the GitHub API a few retries: the network path to `api.github.com` and
 `github.com` can time out; a failed clone must show up as `unverifiable`, never as
 `clean`. If the `docs-portal` clone itself times out, that run reports `docs-portal` as
 `unverifiable` (`clone failed`) instead of `skipped: no_manifest` — observed live on
-2026-12-20, with `web-checkout` still scanned normally in the same run. Both fixture
-repositories can report `size: 0` even with files; `discover`
+2026-12-20, with `web-checkout` still scanned normally in the same run. Freshly
+created fixture repositories can report `size: 0` even with files (observed on both
+when newly created; `docs-portal` still reports `size: 0` with its README); `discover`
 clones `size: 0` repositories without `--branch` and classifies them from the checkout.
 
 ## Rehearsing the verification loop
@@ -87,10 +91,13 @@ clones `size: 0` repositories without `--branch` and classifies them from the ch
    Expected: `state: verified`, both call sites verified, `observationHealth: fresh`,
    the tracking Issue closes with the `Verified at <sha>` comment, and `mantior status --json`
    reports the migration under `migrationFunnel` as `verified`.
-4. Restore the seed files on `main` (the reset script does this) and run
+4. Restore the seed files on `main` and run
    `mantior verify --repo mantior-labs/web-checkout --json -c mantior.yaml`.
    Expected: `state: regression`, both sites `regression`, the Issue reopens with the
-   `Regression at <sha>` comment.
+   `Regression at <sha>` comment. The reset script can do the restore here: the
+   tracking Issue is closed after step 3, so the script leaves it alone and only
+   removes leftover branches. Run the reset script while the Issue is still open and
+   it closes the Issue first; the regression check then reopens it.
 5. Simulate revoked access with an invalid token (`GITHUB_TOKEN=invalid` for the verify
    call; do not revoke or overwrite the real credential). Expected: `state: unverifiable`,
    `verified: 0`, `observationHealth: unreachable`, the Issue stays open, and the
@@ -116,3 +123,10 @@ Issue, reverting the files produced `regression` and reopened the Issue, and a v
 call with an invalid token produced `unverifiable` (never `verified`). Two transient
 clone timeouts during the merge verification kept `merged_unverified` and degraded
 observation health `fresh` -> `stale` before the successful scan restored `fresh`.
+The rehearsal ran with the operator's `repo`-scoped user token (local credential
+manager), not the `mantior-verify` GitHub App installation token, so Issue #2 was
+updated as `davidnitty`; the App's `issues: write` path was confirmed separately on
+2026-12-19 (tracking Issue #32). Webhook delivery (`pull_request` closed and merged)
+was not exercised because there is no public endpoint; the manual
+`mantior verify --pr <n> --sha <sha>` and HEAD `verify` paths of the same service
+were used.
