@@ -19,6 +19,7 @@ import {
 import { getVersion } from '../version';
 
 import { autonomyCommand } from './autonomy-command';
+import { discoverCommand, type DiscoverCliOptions } from './discover-command';
 import { logsCommand } from './logs-command';
 import { rollbackCommand } from './rollback-command';
 import { statusCommand } from './status-command';
@@ -323,6 +324,28 @@ export function setupScanCommand(program: Command): void {
       } catch (error) {
         console.log(chalk.red('❌ Scan failed:'));
         console.log(chalk.red(`  ${error instanceof Error ? error.message : String(error)}`));
+        process.exit(1);
+      }
+    });
+}
+
+export function setupDiscoverCommand(program: Command): void {
+  program
+    .command('discover')
+    .description(
+      'Discover consumer repositories in a GitHub organization and report API call sites',
+    )
+    .requiredOption('--org <org>', 'GitHub organization to list repositories from')
+    .option('-c, --config <path>', 'Path to config file')
+    .option('--platform <platform>', 'Platform to discover on (github)', 'github')
+    .option('--json', 'Output results in JSON format')
+    .option('--write', 'Add discovered consumers to mantior.yaml without prompting')
+    .action(async (options: DiscoverCliOptions) => {
+      try {
+        await discoverCommand(options);
+      } catch (error) {
+        console.log(chalk.red('❌ Discovery failed:'));
+        console.log(chalk.red('  ' + (error instanceof Error ? error.message : String(error))));
         process.exit(1);
       }
     });

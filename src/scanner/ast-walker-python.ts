@@ -82,11 +82,16 @@ const SKIP_DIRS = new Set([
 export class PythonASTWalker {
   private pythonBinary: string | undefined;
 
-  async findCallSites(repoPath: string, changes: BreakingChange[]): Promise<CallSite[]> {
+  /** Whether a local Python interpreter is available for AST parsing. */
+  async isAvailable(): Promise<boolean> {
     if (!this.pythonBinary) {
       this.pythonBinary = await this.locatePython();
     }
-    if (!this.pythonBinary) {
+    return this.pythonBinary !== undefined;
+  }
+
+  async findCallSites(repoPath: string, changes: BreakingChange[]): Promise<CallSite[]> {
+    if (!(await this.isAvailable())) {
       logger.warn('Python not found on PATH; skipping Python call-site scanning');
       return [];
     }

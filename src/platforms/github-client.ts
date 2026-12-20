@@ -8,6 +8,7 @@ import type {
   IssueInfo,
   OpenPullRequestInput,
   OpenedPullRequest,
+  OrganizationRepository,
   PlatformClient,
   PullRequestInfo,
   RepoRef,
@@ -290,6 +291,32 @@ export class GitHubClient implements PlatformClient {
       issue_number: number,
       state,
     });
+  }
+
+  /**
+   * Every repository of an organization the token can read, across all pages.
+   * This is the REST repositories API (5,000 requests/hour), not code search.
+   */
+  async listOrganizationRepositories(org: string): Promise<OrganizationRepository[]> {
+    const repositories = await this.octokit.paginate(this.octokit.repos.listForOrg, {
+      org,
+      per_page: 100,
+      type: 'all',
+    });
+    return repositories.map(repository => ({
+      owner: repository.owner.login,
+      name: repository.name,
+      fullName: repository.full_name,
+      htmlUrl: repository.html_url,
+      cloneUrl: repository.clone_url,
+      defaultBranch: repository.default_branch ?? 'main',
+      language: repository.language ?? undefined,
+      private: repository.private,
+      archived: repository.archived ?? false,
+      fork: repository.fork,
+      disabled: repository.disabled ?? false,
+      size: repository.size,
+    }));
   }
 
   async waitForCI(ref: RepoRef, number: number): Promise<CIResult> {

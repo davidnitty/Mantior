@@ -19,14 +19,19 @@ const mockListForRef =
   jest.fn<
     () => Promise<{ data: { check_runs: Array<{ status: string; conclusion?: string }> } }>
   >();
+const mockListForOrg = jest.fn<() => Promise<unknown>>();
+const mockPaginate =
+  jest.fn<(method: unknown, params: unknown) => Promise<Array<Record<string, unknown>>>>();
 
 jest.mock('@octokit/rest', () => ({
   Octokit: jest.fn(() => ({
+    paginate: mockPaginate,
     users: { getAuthenticated: mockGetAuthenticated },
     repos: {
       getCollaboratorPermissionLevel: mockPermissionLevel,
       createFork: mockCreateFork,
       listForks: mockListForks,
+      listForOrg: mockListForOrg,
     },
     pulls: {
       create: mockPullsCreate,
@@ -101,6 +106,8 @@ describe('GitHubClient', () => {
     mockCreateRef.mockResolvedValue({});
     mockDeleteRef.mockResolvedValue({});
     mockListForRef.mockResolvedValue({ data: { check_runs: [] } });
+    mockListForOrg.mockResolvedValue({});
+    mockPaginate.mockResolvedValue([]);
   });
 
   it('reads the authenticated user', async () => {
@@ -281,5 +288,70 @@ describe('GitHubClient', () => {
     });
 
     expect(await client.waitForCI(ref, 42)).toBe('failure');
+  });
+
+  it('lists every repository of an organization through the REST repositories API', async () => {
+    mockPaginate.mockResolvedValue([
+      {
+        owner: { login: 'acme' },
+        name: 'web',
+        full_name: 'acme/web',
+        html_url: 'https://github.com/acme/web',
+        clone_url: 'https://github.com/acme/web.git',
+        default_branch: 'main',
+        language: 'TypeScript',
+        private: false,
+        archived: false,
+        fork: false,
+        disabled: false,
+        size: 120,
+      },
+      {
+        owner: { login: 'acme' },
+        name: 'empty',
+        full_name: 'acme/empty',
+        html_url: 'https://github.com/acme/empty',
+        default_branch: null,
+        language: null,
+        private: true,
+        fork: true,
+        size: 0,
+      },
+    ]);
+    const client = new GitHubClient({ token: 'token' });
+
+    const repositories = await client.listOrganizationRepositories('acme');
+
+    expect(mockPaginate).toHaveBeenCalledWith(mockListForOrg, {
+      org: 'acme',
+      per_page: 100,
+      type: 'all',
+    });
+    expect(repositories).toHaveLength(2);
+    expect(repositories[0]).toEqual({
+      owner: 'acme',
+      name: 'web',
+      fullName: 'acme/web',
+      htmlUrl: 'https://github.com/acme/web',
+      cloneUrl: 'https://github.com/acme/web.git',
+      defaultBranch: 'main',
+      language: 'TypeScript',
+      private: false,
+      archived: false,
+      fork: false,
+      disabled: false,
+      size: 120,
+    });
+    expect(repositories[1]).toEqual(
+      expect.objectContaining({
+        defaultBranch: 'main',
+        language: undefined,
+        archived: false,
+        disabled: false,
+        private: true,
+        fork: true,
+        size: 0,
+      }),
+    );
   });
 });

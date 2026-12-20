@@ -5,6 +5,7 @@ import * as dotenv from 'dotenv';
 
 import {
   setupAutonomyCommand,
+  setupDiscoverCommand,
   setupFixCommand,
   setupGlobalCommands,
   setupInitCommand,
@@ -29,6 +30,7 @@ setupInitCommand(program);
 setupValidateCommand(program);
 setupAutonomyCommand(program);
 setupScanCommand(program);
+setupDiscoverCommand(program);
 setupFixCommand(program);
 setupVerifyCommand(program);
 setupStatusCommand(program);

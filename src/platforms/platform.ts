@@ -9,6 +9,23 @@
 
 export type PlatformKind = 'github' | 'gitlab' | 'bitbucket' | 'azuredevops';
 
+/** One repository of an organization, as returned by the platform's listing API. */
+export interface OrganizationRepository {
+  owner: string;
+  name: string;
+  fullName: string;
+  htmlUrl: string;
+  cloneUrl?: string;
+  defaultBranch: string;
+  language?: string;
+  private: boolean;
+  archived: boolean;
+  fork: boolean;
+  disabled?: boolean;
+  /** Repository size in kilobytes, when the platform reports it. */
+  size?: number;
+}
+
 /** A repository, resolved from a consumer's repository URL. */
 export interface RepoRef {
   platform: PlatformKind;
@@ -131,4 +148,15 @@ export interface PlatformClient {
   createIssue?(input: CreateIssueInput): Promise<IssueInfo>;
   commentOnIssue?(ref: RepoRef, number: number, body: string): Promise<void>;
   setIssueState?(ref: RepoRef, number: number, state: 'open' | 'closed'): Promise<void>;
+  /**
+   * Organization-scoped repository discovery (GitHub today). Platforms without
+   * it leave the method out and organization discovery says so explicitly.
+   */
+  listOrganizationRepositories?(org: string): Promise<OrganizationRepository[]>;
+}
+
+/** The read-only platform surface mantior discover --org needs. */
+export interface OrganizationDiscoveryClient {
+  listOrganizationRepositories(org: string): Promise<OrganizationRepository[]>;
+  authenticatedRemoteUrl(ref: RepoRef, owner: string): string;
 }
