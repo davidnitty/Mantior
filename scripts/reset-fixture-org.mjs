@@ -2,9 +2,10 @@
 /**
  * Reset the mantior-labs fixture organization to its documented seed state.
  *
- * Usage: GITHUB_TOKEN=... node scripts/reset-fixture-org.mjs [--dry-run]
+ * Usage: GITHUB_TOKEN=... node scripts/reset-fixture-org.mjs [--dry-run] [--force]
  * Token: classic 'repo' scope (or equivalent) with write access to the two
- * fixture repositories. MANTIOR_FIXTURE_ORG overrides the organization name.
+ * fixture repositories. MANTIOR_FIXTURE_ORG overrides the organization name and
+ * requires --force for any organization other than mantior-labs.
  *
  * Restores every seed file, removes the temporary size-probe file, closes
  * open [Mantior] tracking Issues and migration PRs, and deletes leftover
@@ -15,9 +16,17 @@ const API = 'https://api.github.com';
 const TOKEN = process.env.GITHUB_TOKEN ?? '';
 const ORG = process.env.MANTIOR_FIXTURE_ORG ?? 'mantior-labs';
 const DRY_RUN = process.argv.includes('--dry-run');
+const FORCE = process.argv.includes('--force');
 
 if (TOKEN === '') {
   console.error('GITHUB_TOKEN is required (repo write access to the fixture repositories).');
+  process.exit(1);
+}
+
+if (ORG !== 'mantior-labs' && !FORCE) {
+  console.error(
+    'Refusing to reset ' + ORG + ': mantior-labs is the documented fixture organization. Pass --force to reset another organization.'
+  );
   process.exit(1);
 }
 
@@ -102,7 +111,9 @@ async function request(method, path, options) {
       }
       if (!response.ok) {
         const text = await response.text();
-        throw new Error(method + ' ' + path + ' -> ' + response.status + ' ' + text.slice(0, 200));
+        const error = new Error(method + ' ' + path + ' -> ' + response.status + ' ' + text.slice(0, 200));
+        error.status = response.status;
+        throw error;
       }
       if (response.status === 204) {
         return undefined;
@@ -110,6 +121,10 @@ async function request(method, path, options) {
       return await response.json();
     } catch (error) {
       lastError = error;
+      const status = error && error.status;
+      if (status !== undefined && status < 500 && status !== 429) {
+        break;
+      }
       if (attempt < 4) {
         await sleep(1500 * attempt);
       }
@@ -140,7 +155,21 @@ async function resetFile(repo, filePath, content) {
   if (existing) {
     body.sha = existing.sha;
   }
-  await request('PUT', '/repos/' + ORG + '/' + repo + '/contents/' + filePath, { body });
+  const path = '/repos/' + ORG + '/' + repo + '/contents/' + filePath;
+  try {
+    await request('PUT', path, { body });
+  } catch (error) {
+    // A retried PUT can race its own first attempt (the server applied it but
+    // the response was lost), which GitHub answers with a 409/422 sha mismatch.
+    if (error && (error.status === 409 || error.status === 422)) {
+      const after = await request('GET', path + '?ref=main', { allow404: true });
+      if (after && decode(after.content) === content) {
+        console.log('already restored ' + repo + '/' + filePath);
+        return;
+      }
+    }
+    throw error;
+  }
 }
 
 async function removeFile(repo, filePath) {
@@ -152,9 +181,21 @@ async function removeFile(repo, filePath) {
   if (DRY_RUN) {
     return;
   }
-  await request('DELETE', '/repos/' + ORG + '/' + repo + '/contents/' + filePath, {
-    body: { message: 'fixture reset: remove ' + filePath, sha: existing.sha, branch: 'main' },
-  });
+  const path = '/repos/' + ORG + '/' + repo + '/contents/' + filePath;
+  try {
+    await request('DELETE', path, {
+      body: { message: 'fixture reset: remove ' + filePath, sha: existing.sha, branch: 'main' },
+    });
+  } catch (error) {
+    if (error && (error.status === 404 || error.status === 409 || error.status === 422)) {
+      const after = await request('GET', path + '?ref=main', { allow404: true });
+      if (!after) {
+        console.log('already removed ' + repo + '/' + filePath);
+        return;
+      }
+    }
+    throw error;
+  }
 }
 
 async function closeMantiorIssues(repo) {
@@ -195,7 +236,13 @@ async function closeMantiorPullRequests(repo) {
     const branch = String(ref.ref).split('refs/heads/').pop();
     console.log((DRY_RUN ? 'would delete ' : 'deleting ') + 'branch ' + branch);
     if (!DRY_RUN) {
-      await request('DELETE', '/repos/' + ORG + '/' + repo + '/git/refs/heads/' + branch);
+      try {
+        await request('DELETE', '/repos/' + ORG + '/' + repo + '/git/refs/heads/' + branch, { allow404: true });
+      } catch (error) {
+        if (!(error && (error.status === 404 || error.status === 422))) {
+          throw error;
+        }
+      }
     }
   }
 }
