@@ -132,10 +132,20 @@ function preSkipReason(repo: OrganizationRepository): DiscoverSkipReason | undef
   if (repo.disabled === true) {
     return 'disabled';
   }
-  if (repo.size === 0) {
-    return 'empty';
-  }
   return undefined;
+}
+
+/**
+ * The branch a candidate is cloned at, or undefined for a branchless clone.
+ *
+ * The platform's size field cannot prove emptiness: GitHub calculates it lazily
+ * and reports 0 for small and freshly created repositories that contain commits
+ * and files. A repository reported as 0 KB may be empty or not, so it is cloned
+ * without --branch (git refuses a branch-named clone of an empty repository)
+ * and classified from the checkout instead of being skipped.
+ */
+function cloneBranch(repo: OrganizationRepository, defaultBranch: string): string | undefined {
+  return repo.size === 0 ? undefined : defaultBranch;
 }
 
 function hostOf(repo: OrganizationRepository): string {
@@ -253,11 +263,17 @@ export async function discoverOrganization(
     let stage: 'clone' | 'root' | 'scan' = 'clone';
     try {
       const url = client.authenticatedRemoteUrl(ref, repo.owner);
-      const checkout = await cloner.clone(url, base.defaultBranch);
+      const checkout = await cloner.clone(url, cloneBranch(repo, base.defaultBranch));
       dir = checkout;
 
       stage = 'root';
-      const detected = detectManifest(await readRootEntries(checkout));
+      const entries = await readRootEntries(checkout);
+      if (entries.length === 0) {
+        report.repositories.push({ ...base, skipReason: 'empty' });
+        report.skipped.push({ fullName: repo.fullName, reason: 'empty' });
+        continue;
+      }
+      const detected = detectManifest(entries);
       if (detected === undefined) {
         report.repositories.push({ ...base, skipReason: 'no_manifest' });
         report.skipped.push({ fullName: repo.fullName, reason: 'no_manifest' });
