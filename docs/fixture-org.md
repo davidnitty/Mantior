@@ -17,11 +17,10 @@ repositories instead of mocks. The fixtures are deliberately small and private.
 - `README.md` in each repository says what the repository is for and points back to this
   document; the reset script restores it along with the code files.
 - `src/client.ts`: `User` interface (`id`, `email`, `name`) and `response.data.email` at line 11.
-- `src/users.ts`: destructured `const { email, } = response;` at line 4 and `return email;` at line 5.
-  The trailing comma is intentional: the deterministic fixer's property regex only
-  rewrites a property name followed by one of `, ; . : = ) ]`, so a bare
-  `const { email } = response;` would leave one call site behind and produce a
-  `partial` verification instead of a full `verified` one.
+- `src/users.ts`: bare shorthand destructuring `const { email } = response;` at line 4
+  and `return email;` at line 5. The deterministic fixer rewrites the shorthand
+  binding and its references together (`const { emailAddress } = response;` and
+  `return emailAddress;`).
 - `data/seed.txt` is a temporary ~31 KB file from the v1.6.1 `size: 0` investigation;
   the reset script removes it. It is not a scan target.
 
@@ -111,8 +110,10 @@ clones `size: 0` repositories without `--branch` and classifies them from the ch
 - `docs-portal` has no code at all. `no_manifest` is a hard skip, so a manifest-less
   repository that does contain call sites (for example a vanilla JS site) is currently
   not scanned by `discover`.
-- The deterministic fixer does not rewrite bare shorthand destructuring (`{ email }`);
-  the fixture uses `{ email, }` so the mapping rewrite reaches every call site.
+- The deterministic fixer is a property-token rename, not a scope-aware refactor: it
+  rewrites matching tokens across the file. An explicit destructuring alias
+  (`const { email: mail } = response;`) keeps its local name and only the property
+  key is renamed (`const { emailAddress: mail } = response;`).
 
 ## Live rehearsal record
 

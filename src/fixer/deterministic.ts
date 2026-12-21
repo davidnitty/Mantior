@@ -265,8 +265,11 @@ export class DeterministicFixer {
     if (newProp === '') {
       return null;
     }
+    // The delimiters cover property access, type members, defaults and bare
+    // shorthand destructuring (`const { email } = response`), where the
+    // binding is followed by `}`.
     const regex = new RegExp(
-      `\\b${escapeRegExp(property)}\\b(?=\\s*(?:,|;|\\.|:|\\=|\\)|\\]))`,
+      `\\b${escapeRegExp(property)}\\b(?=\\s*(?:,|;|\\.|:|\\=|\\)|\\]|\\}))`,
       'g',
     );
     const patched = content.replace(regex, newProp);
