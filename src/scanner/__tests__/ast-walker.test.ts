@@ -150,6 +150,27 @@ describe('ASTWalker', () => {
       expect(callSites[0]?.line).toBe(1);
     });
 
+    it('includes .mjs and .cjs modules in the regex fallback', async () => {
+      writeFileSync(join(testDir, 'app.mjs'), 'const email = response.email;\n');
+      writeFileSync(join(testDir, 'legacy.cjs'), 'module.exports = response.email;\n');
+
+      const changes: BreakingChange[] = [
+        {
+          type: 'property_removed',
+          property: 'email',
+          severity: 'breaking',
+          confidence: 100,
+          message: 'email removed',
+        },
+      ];
+      const callSites = await walker.findCallSites(testDir, changes, 'unknown');
+
+      expect(callSites.map(site => site.file.split(/[\\/]/).pop()).sort()).toEqual([
+        'app.mjs',
+        'legacy.cjs',
+      ]);
+    });
+
     it('finds spread operator usage', async () => {
       const filePath = join(testDir, 'test.ts');
       writeFileSync(filePath, 'const newCharge = { ...response, amount: 200 };\n', 'utf8');

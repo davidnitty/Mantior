@@ -113,7 +113,7 @@ clones `size: 0` repositories without `--branch` and classifies them from the ch
   fallback matches live; a manifest-less repository that does contain call sites is
   covered by `organization-discovery.test.ts` and `discover-command.test.ts`, and its
   regex matches need review. A diff whose only searchable change is `schema_renamed`
-  is reported `unverifiable` for regex-scanned repositories.
+  is reported `unverifiable` for regex-scanned and Python repositories.
 - The deterministic fixer is a property-token rename, not a scope-aware refactor: it
   rewrites matching tokens across the file. An explicit destructuring alias
   (`const { email: mail } = response;`) keeps its local name and only the property

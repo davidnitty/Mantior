@@ -550,6 +550,29 @@ describe('discoverOrganization', () => {
     expect(report.summary).toMatchObject({ scanned: 0, clean: 0, unverifiable: 1 });
   });
 
+  it('reports a Python repository as unverifiable when only schema_renamed changes are searched', async () => {
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'admin' })]);
+
+    const report = await discoverOrganization(
+      { org: 'acme', changes: [schemaRenamed] },
+      { client, cloner, walker },
+    );
+
+    const admin = report.repositories[0];
+    expect(admin).toMatchObject({
+      fullName: 'acme/admin',
+      status: 'unverifiable',
+      manifest: 'requirements.txt',
+      language: 'python',
+      scanner: 'ast',
+      confidence: 'high',
+    });
+    expect(admin?.detail).toContain('the python scanner cannot search these changes');
+    expect(findCallSites).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(report.summary).toMatchObject({ scanned: 0, clean: 0, unverifiable: 1 });
+  });
+
   it('reports clone failures as unverifiable with sanitized details and keeps scanning', async () => {
     listOrganizationRepositories.mockResolvedValue([
       repo({ name: 'admin' }),
@@ -829,6 +852,8 @@ describe('buildDiscoveryLimits', () => {
     expect(joined).toContain('regex fallback');
     expect(joined).toContain('no recognized manifest');
     expect(joined).toContain('language "unknown" and confidence "low"');
+    expect(joined).toContain('mjs,cjs');
+    expect(joined).toContain('Python scanner and the regex fallback');
     expect(joined).toContain('schema_renamed');
     expect(joined).toContain('property_removed, property_renamed, schema_renamed');
   });

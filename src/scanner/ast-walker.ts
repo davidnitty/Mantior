@@ -450,7 +450,7 @@ export class ASTWalker {
       return callSites;
     }
 
-    const files = await glob('**/*.{ts,tsx,js,jsx,py,go,java,rb}', {
+    const files = await glob('**/*.{ts,tsx,js,jsx,mjs,cjs,py,go,java,rb}', {
       cwd: repoPath,
       ignore: ['node_modules/**', 'dist/**', 'build/**', '.git/**', '**/venv/**'],
       absolute: true,

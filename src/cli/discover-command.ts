@@ -137,7 +137,7 @@ function formatDiscoverReport(
       chalk.yellow(
         '  Low confidence: ' +
           String(lowConfidence.length) +
-          ' scanned without a recognized root manifest (language: ' +
+          ' without a recognized root manifest (language: ' +
           FALLBACK_LANGUAGE +
           ', regex fallback) - review before trusting clean results',
       ),

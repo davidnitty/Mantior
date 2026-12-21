@@ -38,6 +38,16 @@ const endpointRemoved: BreakingChange = {
   confidence: 100,
 };
 
+const schemaRenamed: BreakingChange = {
+  type: 'schema_renamed',
+  severity: 'breaking',
+  path: '/users',
+  schema: 'User',
+  oldValue: 'User',
+  message: 'Schema "User" was renamed.',
+  confidence: 100,
+};
+
 function repo(
   overrides: Partial<OrganizationRepository> & { name: string },
 ): OrganizationRepository {
@@ -388,7 +398,7 @@ describe('discoverCommand', () => {
     ]);
     const text = output();
     expect(text).toContain(
-      'Low confidence: 2 scanned without a recognized root manifest (language: unknown, regex fallback) - review before trusting clean results',
+      'Low confidence: 2 without a recognized root manifest (language: unknown, regex fallback) - review before trusting clean results',
     );
     expect(text).toContain('regex fallback (low confidence) - review');
     expect(text).toContain('https://github.com/acme/site.git (low confidence)');
@@ -401,6 +411,30 @@ describe('discoverCommand', () => {
         platform: 'github',
       },
     ]);
+  });
+
+  it('does not count an unverifiable manifest-less repository as scanned in the low-confidence line', async () => {
+    writeConfig();
+    manifestByRepo.docs = ['README.md'];
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'docs', language: undefined })]);
+    compare.mockResolvedValue([schemaRenamed]);
+
+    const report = await discoverCommand({ org: 'acme', config: configPath }, baseDeps());
+
+    expect(report.repositories[0]).toMatchObject({
+      fullName: 'acme/docs',
+      status: 'unverifiable',
+      language: 'unknown',
+      scanner: 'regex',
+      confidence: 'low',
+    });
+    expect(report.summary).toMatchObject({ scanned: 0, clean: 0, unverifiable: 1 });
+    expect(report.consumersToAdd).toEqual([]);
+    const text = output();
+    expect(text).toContain('Low confidence: 1 without a recognized root manifest');
+    expect(text).toContain('Unverifiable (1)');
+    expect(text).toContain('acme/docs - the regex fallback cannot search these changes');
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('prompts on a TTY and writes when the user confirms', async () => {

@@ -161,8 +161,9 @@ recognized root manifest is still scanned with the regex fallback and
 reported with `language: unknown` and low confidence, so its call sites and
 its clean result need review. Results separate AST-confirmed call sites from
 regex fallback matches that need review; repositories that cannot be
-inspected, or whose only searchable changes the regex fallback cannot locate
-(`schema_renamed`), are reported as `unverifiable`, never clean.
+inspected, or whose only searchable changes the regex fallback or Python
+scanner cannot locate (`schema_renamed`), are reported as `unverifiable`, never
+clean.
 Low-confidence matches are still offered as consumers (written with
 `language: unknown`) so you decide whether to add them. `--write` rewrites
 `mantior.yaml` from its parsed YAML, so comments are not preserved; on an
