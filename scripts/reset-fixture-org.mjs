@@ -3,7 +3,7 @@
  * Reset the mantior-labs fixture organization to its documented seed state.
  *
  * Usage: GITHUB_TOKEN=... node scripts/reset-fixture-org.mjs [--dry-run] [--force]
- * Token: classic 'repo' scope (or equivalent) with write access to the two
+ * Token: classic 'repo' scope (or equivalent) with write access to the three
  * fixture repositories. MANTIOR_FIXTURE_ORG overrides the organization name and
  * requires --force for any organization other than mantior-labs.
  *
@@ -77,6 +77,23 @@ export function extractEmail(response: { data: User }): string {
 
 Live fixture for mantior discover --org mantior-labs (documentation only, no root manifest):
 scanned with the regex fallback and reported language: unknown, confidence: low, clean.
+`,
+  },
+  'static-site': {
+    'README.md': `# static-site
+
+Live fixture for mantior discover --org mantior-labs (manifest-less JavaScript site):
+scanned with the regex fallback and reported language: unknown, scanner: regex,
+confidence: low, with low-confidence call sites offered as consumers.
+`,
+    'public/app.mjs': `export async function loadUser(response) {
+  const { email } = response;
+  return email;
+}
+`,
+    'public/client.js': `export function displayUser(response) {
+  return response.data.email;
+}
 `,
   },
 };
