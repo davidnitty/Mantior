@@ -137,7 +137,7 @@ mantior status
 | `mantior init` | Generates a sample `mantior.yaml` |
 | `mantior validate` | Checks config syntax and required fields |
 | `mantior scan` | Lists breaking changes (read-only) |
-| `mantior discover --org <org>` | Lists organization repos via the REST repositories API, scans manifest-matched candidates for call sites, and offers to add consumers (`--json`, `--write`; GitHub only) |
+| `mantior discover --org <org>` | Lists organization repos via the REST repositories API, scans them for call sites (manifest-named language, or regex fallback with low confidence for manifest-less repos), and offers to add consumers (`--json`, `--write`; GitHub only) |
 | `mantior fix` | Fixes changes and opens PRs |
 | `mantior status` | Shows historical metrics and health |
 | `mantior logs` | Shows recent activity |
@@ -155,12 +155,18 @@ mantior discover --org acme --write    # also merge discovered consumers into ma
 `mantior discover` is GitHub-organization-only today and needs a token that
 can read the organization's repositories (`GITHUB_TOKEN` or
 `security.github_token`). It lists repositories with the REST repositories API
-(no code search), scans only repositories whose root contains a recognized
-manifest, and scans them on their default branch. Results separate
-AST-confirmed call sites from regex fallback matches that need review;
-repositories that cannot be inspected are reported as `unverifiable`, never
-clean. `--write` rewrites `mantior.yaml` from its parsed YAML, so comments are
-not preserved; on an interactive terminal the CLI asks first.
+(no code search) and scans them on their default branch. A repository is
+scanned in the language its root manifest names; a repository without a
+recognized root manifest is still scanned with the regex fallback and
+reported with `language: unknown` and low confidence, so its call sites and
+its clean result need review. Results separate AST-confirmed call sites from
+regex fallback matches that need review; repositories that cannot be
+inspected, or whose only searchable changes the regex fallback cannot locate
+(`schema_renamed`), are reported as `unverifiable`, never clean.
+Low-confidence matches are still offered as consumers (written with
+`language: unknown`) so you decide whether to add them. `--write` rewrites
+`mantior.yaml` from its parsed YAML, so comments are not preserved; on an
+interactive terminal the CLI asks first.
 
 ## Daemon Endpoints
 

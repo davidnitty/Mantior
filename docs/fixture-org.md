@@ -10,7 +10,7 @@ repositories instead of mocks. The fixtures are deliberately small and private.
 | Repository | Seed state | What it exercises |
 | :--- | :--- | :--- |
 | `mantior-labs/web-checkout` | Private, default branch `main`; `README.md`, `package.json`, `tsconfig.json`, `src/client.ts`, `src/users.ts` | `mantior discover --org mantior-labs` scans it as TypeScript AST (`package.json` + `tsconfig.json`) and finds two `email` call sites (`src/client.ts:11` property access and `src/users.ts:4` destructured binding). The rename diff `email` -> `emailAddress` with a `User.email` -> `User.emailAddress` mapping gives the deterministic fixer a full fix. |
-| `mantior-labs/docs-portal` | Private, default branch `main`; `README.md` only | A manifest-less repository: `mantior discover` skips it with `no_manifest` and never counts it clean. |
+| `mantior-labs/docs-portal` | Private, default branch `main`; `README.md` only | A manifest-less repository: `mantior discover` scans it with the regex fallback and reports `language: unknown`, `confidence: low`, `status: clean` (README only, so no matches). |
 
 ### Seed details
 
@@ -56,17 +56,18 @@ mantior discover --org mantior-labs --json -c mantior.yaml
 
 Expected clean report after a reset:
 
-- `summary`: `listed 2`, `scanned 1`, `withCallSites 1`, `clean 0`, `unverifiable 0`, `skipped 1`, `callSites 2`, `astCallSites 2`, `regexMatches 0`.
-- `web-checkout`: `status: call_sites`, manifest `package.json`, language `typescript`, scanner `ast`, sites `src/client.ts:11` and `src/users.ts:4` (target `email`).
-- `docs-portal`: `status: skipped`, `skipReason: no_manifest`.
+- `summary`: `listed 2`, `scanned 2`, `withCallSites 1`, `clean 1`, `unverifiable 0`, `skipped 0`, `callSites 2`, `astCallSites 2`, `regexMatches 0`.
+- `web-checkout`: `status: call_sites`, manifest `package.json`, language `typescript`, scanner `ast`, confidence `high`, sites `src/client.ts:11` and `src/users.ts:4` (target `email`).
+- `docs-portal`: no manifest, `status: clean`, language `unknown`, scanner `regex`, confidence `low`, 0 call sites. The clean result is low-confidence evidence (README only; the fallback found nothing), not proof that the repository does not use the API.
 - `consumersToAdd`: `[{ repo: https://github.com/mantior-labs/web-checkout.git, branch: main, language: typescript, platform: github }]`.
 - `write: null`.
 
 Give the GitHub API a few retries: the network path to `api.github.com` and
 `github.com` can time out; a failed clone must show up as `unverifiable`, never as
 `clean`. If the `docs-portal` clone itself times out, that run reports `docs-portal` as
-`unverifiable` (`clone failed`) instead of `skipped: no_manifest` — observed live on
-2026-12-20, with `web-checkout` still scanned normally in the same run. Freshly
+`unverifiable` (`clone failed`) even though the expected result is a low-confidence
+`clean` — observed live on 2026-12-20, with `web-checkout` still scanned normally in
+the same run. Freshly
 created fixture repositories can report `size: 0` even with files (observed on both
 when newly created; `docs-portal` still reports `size: 0` with its README); `discover`
 clones `size: 0` repositories without `--branch` and classifies them from the checkout.
@@ -107,9 +108,12 @@ clones `size: 0` repositories without `--branch` and classifies them from the ch
 
 - A genuinely empty repository is not part of the fixture org; the `empty` path is
   covered by `organization-discovery.test.ts` and a local bare-repo check.
-- `docs-portal` has no code at all. `no_manifest` is a hard skip, so a manifest-less
-  repository that does contain call sites (for example a vanilla JS site) is currently
-  not scanned by `discover`.
+- `docs-portal` has no code at all. It exercises the manifest-less fallback path
+  (`language: unknown`, `confidence: low`, `clean` with 0 call sites) but cannot show
+  fallback matches live; a manifest-less repository that does contain call sites is
+  covered by `organization-discovery.test.ts` and `discover-command.test.ts`, and its
+  regex matches need review. A diff whose only searchable change is `schema_renamed`
+  is reported `unverifiable` for regex-scanned repositories.
 - The deterministic fixer is a property-token rename, not a scope-aware refactor: it
   rewrites matching tokens across the file. An explicit destructuring alias
   (`const { email: mail } = response;`) keeps its local name and only the property

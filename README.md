@@ -54,7 +54,7 @@ docker run --rm \
 | `mantior init` | Generate a sample `mantior.yaml` |
 | `mantior validate` | Validate your config |
 | `mantior scan` | Find breaking changes (read-only) |
-| `mantior discover --org <org>` | List an organization's repos, scan manifest-matched candidates for call sites, and optionally add discovered consumers (`--json`, `--write`) |
+| `mantior discover --org <org>` | List an organization's repos, scan them for call sites (manifest-named language, or regex fallback with low confidence for manifest-less repos), and optionally add discovered consumers (`--json`, `--write`) |
 | `mantior fix` | Fix + open PRs (`--dry-run`, `--no-pr`, `--json`) |
 | `mantior verify` | Re-scan after merge: HEAD re-check and tracking-Issue update (`--repo`, `--pr`, `--sha`, `--json`) |
 | `mantior status` | Historical metrics from SQLite + the migration funnel |
@@ -314,9 +314,11 @@ actually landed. Positioning: *see your API's blast radius before you ship* →
 
 **v1.6 — consumer onboarding.** `mantior discover --org` lists an
 organization's repositories through the REST repositories API, scans
-manifest-matched candidates with the existing call-site scanner, reports
-skipped and unverifiable repositories explicitly, and offers to add
-discovered consumers to `mantior.yaml` (`--write`).
+candidates with the existing call-site scanner (in the language a root
+manifest names, with a regex fallback reported as `language: unknown` and
+low confidence when no manifest is recognized), reports skipped and
+unverifiable repositories explicitly, and offers to add discovered consumers
+to `mantior.yaml` (`--write`).
 
 **v2 — reach.** Real OpenTelemetry SDK. Azure DevOps now joins the `PlatformClient` seam, so GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud and Azure DevOps all run the same pipeline.
 

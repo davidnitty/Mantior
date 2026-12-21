@@ -24,7 +24,19 @@ export function isSearchableChange(change: BreakingChange): boolean {
 }
 
 /** Why a repository was not scanned. */
-export type DiscoverSkipReason = 'archived' | 'fork' | 'disabled' | 'empty' | 'no_manifest';
+export type DiscoverSkipReason = 'archived' | 'fork' | 'disabled' | 'empty';
+
+/** Language reported for a repository scanned without a recognized root manifest. */
+export const FALLBACK_LANGUAGE = 'unknown';
+
+/**
+ * How confident the scan target is: 'high' when a recognized root manifest
+ * named the scan language, 'low' when the repository had no recognized root
+ * manifest and was scanned with the regex fallback in language "unknown".
+ * The scanner field separately says whether matches came from an AST or the
+ * regex fallback.
+ */
+export type DiscoverConfidence = 'high' | 'low';
 
 export interface DiscoveredCallSite {
   file: string;
@@ -47,6 +59,7 @@ export interface DiscoveredRepository {
   manifest?: string;
   language?: string;
   scanner?: ScannerKind;
+  confidence?: DiscoverConfidence;
   configured: boolean;
   callSites: DiscoveredCallSite[];
   detail?: string;
@@ -156,6 +169,16 @@ function hostOf(repo: OrganizationRepository): string {
   }
 }
 
+/** Whether the regex fallback has any change it can actually search for. */
+function regexFallbackCanSearch(changes: readonly BreakingChange[]): boolean {
+  return changes.some(
+    change =>
+      (change.type === 'property_removed' || change.type === 'property_renamed') &&
+      change.property !== undefined &&
+      change.property.length > 0,
+  );
+}
+
 /** Strip credentials and tokens from an error message before reporting it. */
 function sanitizeDetail(error: unknown): string {
   let text = error instanceof Error ? error.message : String(error);
@@ -174,17 +197,18 @@ export function buildDiscoveryLimits(org: string, platform: PlatformKind): strin
       ' organization "' +
       org +
       '" are visible; repositories in other organizations, forks, archived repositories, disabled repositories and empty repositories are skipped, and repositories the token cannot read are not listed.',
-    'A repository becomes a candidate only when its root contains a recognized manifest (package.json or tsconfig for TypeScript/JavaScript, Python manifests, go.mod, Maven or Gradle, Gemfile); packages inside monorepo subdirectories are not detected and each repository is scanned in one detected language.',
+    'Each repository is scanned in the language its root manifest names (package.json or tsconfig for TypeScript/JavaScript, Python manifests, go.mod, Maven or Gradle, Gemfile); packages inside monorepo subdirectories are not detected. A repository whose root has no recognized manifest is still scanned with the regex fallback and reported with language "unknown" and confidence "low", so its call sites and its clean result need review. Confidence is "high" when a root manifest chose the language and "low" when the regex fallback ran without one; the scanner field separately says whether matches came from an AST or the regex fallback.',
     'Each candidate is shallow-cloned at its default branch only; other branches, tags and open pull requests are not scanned.',
-    'Call sites are static scanner results: TypeScript/JavaScript use ts-morph AST walking, Python uses the local python interpreter ast module (Python repositories cannot be scanned when no interpreter is available and are reported unverifiable, never clean), and other languages use a regex fallback whose matches need review. Runtime traffic, dynamic property access, generated code and minified bundles are not visible.',
+    'Call sites are static scanner results: TypeScript/JavaScript use ts-morph AST walking, Python uses the local python interpreter ast module (Python repositories cannot be scanned when no interpreter is available and are reported unverifiable, never clean), and other languages - including repositories without a recognized manifest - use a regex fallback whose matches need review. The regex fallback searches only property_removed and property_renamed by property name and cannot locate schema_renamed, so a regex-scanned repository whose only searchable changes are schema_renamed is reported unverifiable, never clean. Runtime traffic, dynamic property access, generated code and minified bundles are not visible.',
     'Only change types the scanner can locate in code are searched (property_removed, property_renamed, schema_renamed); other changes in the API diff are not searched.',
   ];
 }
 
 /**
- * List an organization's repositories, keep those whose root manifest names a
- * language Mantior can scan, shallow-clone each candidate at its default
- * branch and run the existing call-site scanner.
+ * List an organization's repositories, shallow-clone each candidate at its
+ * default branch and run the existing call-site scanner: in the language its
+ * root manifest names, or with the regex fallback (language "unknown", low
+ * confidence) when the root has no recognized manifest.
  *
  * Read-only: nothing is written to the platform or to SQLite. Repositories
  * that cannot be inspected are reported as unverifiable, never as clean, and
@@ -274,23 +298,36 @@ export async function discoverOrganization(
         continue;
       }
       const detected = detectManifest(entries);
-      if (detected === undefined) {
-        report.repositories.push({ ...base, skipReason: 'no_manifest' });
-        report.skipped.push({ fullName: repo.fullName, reason: 'no_manifest' });
-        continue;
-      }
+      const language = detected?.language ?? FALLBACK_LANGUAGE;
+      const scanner: ScannerKind = detected?.scanner ?? 'regex';
+      const confidence: DiscoverConfidence = detected === undefined ? 'low' : 'high';
+      const detection =
+        detected === undefined
+          ? { language, scanner, confidence }
+          : { manifest: detected.manifest, language, scanner, confidence };
 
       stage = 'scan';
-      if (!(await walker.scannerAvailable(detected.language))) {
+      if (!(await walker.scannerAvailable(language))) {
         const detail =
-          detected.language +
+          language +
           ' scanner is not available in this environment (a local Python interpreter is required for Python repositories)';
         report.repositories.push({
           ...base,
           status: 'unverifiable',
-          manifest: detected.manifest,
-          language: detected.language,
-          scanner: detected.scanner,
+          ...detection,
+          detail,
+        });
+        report.unverifiable.push({ fullName: repo.fullName, detail });
+        continue;
+      }
+
+      if (scanner === 'regex' && !regexFallbackCanSearch(options.changes)) {
+        const detail =
+          'the regex fallback cannot search these changes: only property_removed and property_renamed with a property name are searched';
+        report.repositories.push({
+          ...base,
+          status: 'unverifiable',
+          ...detection,
           detail,
         });
         report.unverifiable.push({ fullName: repo.fullName, detail });
@@ -300,7 +337,7 @@ export async function discoverOrganization(
       const sites: CallSite[] = await walker.findCallSites(
         checkout,
         [...options.changes],
-        detected.language,
+        language,
       );
       scanned += 1;
       const callSites: DiscoveredCallSite[] = sites.map(site => ({
@@ -317,9 +354,7 @@ export async function discoverOrganization(
       report.repositories.push({
         ...base,
         status: callSites.length > 0 ? 'call_sites' : 'clean',
-        manifest: detected.manifest,
-        language: detected.language,
-        scanner: detected.scanner,
+        ...detection,
         callSites,
       });
     } catch (error) {

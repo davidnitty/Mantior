@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`mantior discover --org` scans repositories without a recognized root manifest instead of skipping them.** A manifest-less repository was previously dropped with `skipReason: no_manifest` before any scan, hiding call sites in repositories such as vanilla JavaScript sites without a `package.json`. It is now scanned with the regex fallback and reported with `language: "unknown"`, `scanner: "regex"` and `confidence: "low"` (manifest-matched scans report `confidence: "high"`); `no_manifest` is no longer a skip reason. Low-confidence results are flagged in the text report (`Low confidence: ...`, `(low confidence)` on clean and discovered-consumer entries) and its call sites are still offered as consumers with `language: unknown` so the operator decides. The regex fallback searches only `property_removed` and `property_renamed` by property name, so a regex-scanned repository whose only searchable changes are `schema_renamed` is reported `unverifiable`, never `clean`; a failed clone still stays `unverifiable` and an empty repository is still skipped as `empty`.
+
 ### Fixed
 
 - **Deterministic fixer rewrites bare shorthand destructuring.** The rename regex only matched a property followed by `, ; . : = ) ]`, so `const { email } = response; return email;` left the destructuring binding behind while still renaming the reference to `return emailAddress;` - broken code and a `partial` verification instead of `verified`. A shorthand binding is followed by `}`, which is now in the lookahead, so the binding and its references are renamed together. The `mantior-labs/web-checkout` fixture seed is back to bare `const { email } = response;`.
