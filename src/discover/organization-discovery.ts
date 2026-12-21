@@ -169,8 +169,8 @@ function hostOf(repo: OrganizationRepository): string {
   }
 }
 
-/** Whether the regex fallback has any change it can actually search for. */
-function regexFallbackCanSearch(changes: readonly BreakingChange[]): boolean {
+/** Whether a property-name scanner (Python or regex fallback) has a change it can search for. */
+function propertyNameChangesSearchable(changes: readonly BreakingChange[]): boolean {
   return changes.some(
     change =>
       (change.type === 'property_removed' || change.type === 'property_renamed') &&
@@ -199,7 +199,7 @@ export function buildDiscoveryLimits(org: string, platform: PlatformKind): strin
       '" are visible; repositories in other organizations, forks, archived repositories, disabled repositories and empty repositories are skipped, and repositories the token cannot read are not listed.',
     'Each repository is scanned in the language its root manifest names (package.json or tsconfig for TypeScript/JavaScript, Python manifests, go.mod, Maven or Gradle, Gemfile); packages inside monorepo subdirectories are not detected. A repository whose root has no recognized manifest is still scanned with the regex fallback and reported with language "unknown" and confidence "low", so its call sites and its clean result need review. Confidence is "high" when a root manifest chose the language and "low" when the regex fallback ran without one; the scanner field separately says whether matches came from an AST or the regex fallback.',
     'Each candidate is shallow-cloned at its default branch only; other branches, tags and open pull requests are not scanned.',
-    'Call sites are static scanner results: TypeScript/JavaScript use ts-morph AST walking, Python uses the local python interpreter ast module (Python repositories cannot be scanned when no interpreter is available and are reported unverifiable, never clean), and other languages - including repositories without a recognized manifest - use a regex fallback whose matches need review. The regex fallback searches only property_removed and property_renamed by property name and cannot locate schema_renamed, so a regex-scanned repository whose only searchable changes are schema_renamed is reported unverifiable, never clean. Runtime traffic, dynamic property access, generated code and minified bundles are not visible.',
+    'Call sites are static scanner results: TypeScript/JavaScript use ts-morph AST walking (the only scanner that locates schema_renamed), Python uses the local python interpreter ast module (Python repositories cannot be scanned when no interpreter is available and are reported unverifiable, never clean), and other languages - including repositories without a recognized manifest - use a regex fallback of line-by-line property-name matching over **/*.{ts,tsx,js,jsx,mjs,cjs,py,go,java,rb} whose matches need review. The Python scanner and the regex fallback search only property_removed and property_renamed by property name and cannot locate schema_renamed, so a repository scanned by either whose only searchable changes are schema_renamed is reported unverifiable, never clean. Runtime traffic, dynamic property access, generated code and minified bundles are not visible.',
     'Only change types the scanner can locate in code are searched (property_removed, property_renamed, schema_renamed); other changes in the API diff are not searched.',
   ];
 }
@@ -321,9 +321,16 @@ export async function discoverOrganization(
         continue;
       }
 
-      if (scanner === 'regex' && !regexFallbackCanSearch(options.changes)) {
+      const scannerSearchesSomething =
+        language === 'typescript' || language === 'javascript'
+          ? true
+          : propertyNameChangesSearchable(options.changes);
+      if (!scannerSearchesSomething) {
         const detail =
-          'the regex fallback cannot search these changes: only property_removed and property_renamed with a property name are searched';
+          (scanner === 'regex'
+            ? 'the regex fallback cannot search these changes: '
+            : 'the ' + language + ' scanner cannot search these changes: ') +
+          'only property_removed and property_renamed with a property name are searched';
         report.repositories.push({
           ...base,
           status: 'unverifiable',
