@@ -76,7 +76,7 @@ export function extractEmail(response: { data: User }): string {
     'README.md': `# docs-portal
 
 Live fixture for mantior discover --org mantior-labs (documentation only, no root manifest):
-the repository is reported as skipped: no_manifest, never as clean.
+scanned with the regex fallback and reported language: unknown, confidence: low, clean.
 `,
   },
 };

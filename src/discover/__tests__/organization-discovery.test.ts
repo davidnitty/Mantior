@@ -48,6 +48,16 @@ const endpointRemoved: BreakingChange = {
   confidence: 100,
 };
 
+const schemaRenamed: BreakingChange = {
+  type: 'schema_renamed',
+  severity: 'breaking',
+  path: '/users',
+  schema: 'User',
+  oldValue: 'User',
+  message: 'Schema "User" was renamed.',
+  confidence: 100,
+};
+
 function repo(
   overrides: Partial<OrganizationRepository> & { name: string },
 ): OrganizationRepository {
@@ -248,6 +258,7 @@ describe('discoverOrganization', () => {
       manifest: 'package.json',
       language: 'typescript',
       scanner: 'ast',
+      confidence: 'high',
     });
     expect(web?.callSites).toEqual([
       {
@@ -315,6 +326,7 @@ describe('discoverOrganization', () => {
       manifest: 'package.json',
       language: 'typescript',
       scanner: 'ast',
+      confidence: 'high',
       configured: true,
       apiLanguage: 'TypeScript',
     });
@@ -347,6 +359,7 @@ describe('discoverOrganization', () => {
       manifest: 'requirements.txt',
       language: 'python',
       scanner: 'ast',
+      confidence: 'high',
       configured: false,
     });
     expect(admin?.callSites[0]?.file).toBe('app/http.py');
@@ -356,6 +369,7 @@ describe('discoverOrganization', () => {
       manifest: 'go.mod',
       language: 'go',
       scanner: 'regex',
+      confidence: 'high',
     });
     expect(clone).toHaveBeenCalledWith(
       'https://x-access-token:secret-token@github.com/acme/web.git',
@@ -403,7 +417,7 @@ describe('discoverOrganization', () => {
     ]);
   });
 
-  it('skips repositories without a recognized root manifest and cleans them up', async () => {
+  it('scans a repository without a recognized root manifest with the regex fallback and reports low confidence', async () => {
     manifestByRepo.docs = ['README.md'];
     listOrganizationRepositories.mockResolvedValue([repo({ name: 'docs', language: undefined })]);
 
@@ -414,21 +428,126 @@ describe('discoverOrganization', () => {
 
     expect(report.repositories[0]).toMatchObject({
       fullName: 'acme/docs',
-      status: 'skipped',
-      skipReason: 'no_manifest',
+      status: 'clean',
+      language: 'unknown',
+      scanner: 'regex',
+      confidence: 'low',
       callSites: [],
     });
-    expect(report.skipped).toEqual([{ fullName: 'acme/docs', reason: 'no_manifest' }]);
-    expect(scannerAvailable).not.toHaveBeenCalled();
+    expect(report.repositories[0]?.manifest).toBeUndefined();
+    expect(report.skipped).toEqual([]);
+    expect(scannerAvailable).toHaveBeenCalledWith('unknown');
+    expect(findCallSites).toHaveBeenCalledWith(expect.any(String), [removedEmail], 'unknown');
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(report.summary).toEqual({
+      listed: 1,
+      scanned: 1,
+      withCallSites: 0,
+      clean: 1,
+      unverifiable: 0,
+      skipped: 0,
+      callSites: 0,
+      astCallSites: 0,
+      regexMatches: 0,
+    });
+  });
+
+  it('reports regex fallback matches in a manifest-less repository as low-confidence call sites', async () => {
+    manifestByRepo.site = ['README.md'];
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'site', language: undefined })]);
+    findCallSites.mockImplementation(async (repoPath: string) => [
+      makeSite(repoPath, 'public/app.js', 9, removedEmail),
+    ]);
+
+    const report = await discoverOrganization(
+      { org: 'acme', changes: [removedEmail] },
+      { client, cloner, walker },
+    );
+
+    const site = report.repositories[0];
+    expect(site).toMatchObject({
+      fullName: 'acme/site',
+      status: 'call_sites',
+      language: 'unknown',
+      scanner: 'regex',
+      confidence: 'low',
+    });
+    expect(site?.manifest).toBeUndefined();
+    expect(site?.callSites).toEqual([
+      {
+        file: 'public/app.js',
+        line: 9,
+        target: 'email',
+        changeType: 'property_removed',
+        message: 'Property "email" was removed.',
+      },
+    ]);
+    expect(findCallSites).toHaveBeenCalledWith(expect.any(String), [removedEmail], 'unknown');
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(report.summary).toEqual({
+      listed: 1,
+      scanned: 1,
+      withCallSites: 1,
+      clean: 0,
+      unverifiable: 0,
+      skipped: 0,
+      callSites: 1,
+      astCallSites: 0,
+      regexMatches: 1,
+    });
+  });
+
+  it('reports a manifest-less repository as unverifiable when the regex fallback cannot search the changes', async () => {
+    manifestByRepo.docs = ['README.md'];
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'docs', language: undefined })]);
+
+    const report = await discoverOrganization(
+      { org: 'acme', changes: [schemaRenamed] },
+      { client, cloner, walker },
+    );
+
+    const docs = report.repositories[0];
+    expect(docs).toMatchObject({
+      fullName: 'acme/docs',
+      status: 'unverifiable',
+      language: 'unknown',
+      scanner: 'regex',
+      confidence: 'low',
+    });
+    expect(docs?.detail).toContain('the regex fallback cannot search these changes');
+    expect(report.unverifiable).toEqual([{ fullName: 'acme/docs', detail: docs?.detail }]);
     expect(findCallSites).not.toHaveBeenCalled();
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(report.summary).toMatchObject({
       listed: 1,
       scanned: 0,
-      skipped: 1,
       clean: 0,
-      unverifiable: 0,
+      unverifiable: 1,
+      skipped: 0,
     });
+  });
+
+  it('reports a regex-scanned manifest repository as unverifiable when only schema_renamed changes are searched', async () => {
+    listOrganizationRepositories.mockResolvedValue([repo({ name: 'svc' })]);
+
+    const report = await discoverOrganization(
+      { org: 'acme', changes: [schemaRenamed] },
+      { client, cloner, walker },
+    );
+
+    const svc = report.repositories[0];
+    expect(svc).toMatchObject({
+      fullName: 'acme/svc',
+      status: 'unverifiable',
+      manifest: 'go.mod',
+      language: 'go',
+      scanner: 'regex',
+      confidence: 'high',
+    });
+    expect(svc?.detail).toContain('the regex fallback cannot search these changes');
+    expect(findCallSites).not.toHaveBeenCalled();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(report.summary).toMatchObject({ scanned: 0, clean: 0, unverifiable: 1 });
   });
 
   it('reports clone failures as unverifiable with sanitized details and keeps scanning', async () => {
@@ -708,6 +827,9 @@ describe('buildDiscoveryLimits', () => {
     expect(joined).toContain('monorepo');
     expect(joined).toContain('default branch only');
     expect(joined).toContain('regex fallback');
+    expect(joined).toContain('no recognized manifest');
+    expect(joined).toContain('language "unknown" and confidence "low"');
+    expect(joined).toContain('schema_renamed');
     expect(joined).toContain('property_removed, property_renamed, schema_renamed');
   });
 });

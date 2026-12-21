@@ -12,6 +12,7 @@ import {
   type MergeConsumersResult,
 } from '../discover/config-writer';
 import {
+  FALLBACK_LANGUAGE,
   SEARCHABLE_CHANGE_TYPES,
   discoverOrganization,
   isSearchableChange,
@@ -130,6 +131,18 @@ function formatDiscoverReport(
         ' skipped',
     ),
   );
+  const lowConfidence = report.repositories.filter(repo => repo.confidence === 'low');
+  if (lowConfidence.length > 0) {
+    lines.push(
+      chalk.yellow(
+        '  Low confidence: ' +
+          String(lowConfidence.length) +
+          ' scanned without a recognized root manifest (language: ' +
+          FALLBACK_LANGUAGE +
+          ', regex fallback) - review before trusting clean results',
+      ),
+    );
+  }
   if (summary.callSites > 0) {
     lines.push(
       chalk.gray(
@@ -146,7 +159,12 @@ function formatDiscoverReport(
     lines.push('');
     lines.push(chalk.bold('  Repositories calling the changed API:'));
     for (const repo of withSites) {
-      const scannerLabel = repo.scanner === 'ast' ? 'AST-confirmed' : 'regex fallback - review';
+      const scannerLabel =
+        repo.scanner === 'ast'
+          ? 'AST-confirmed'
+          : repo.confidence === 'low'
+            ? 'regex fallback (low confidence) - review'
+            : 'regex fallback - review';
       lines.push(
         chalk.green('    ' + repo.fullName + '  ') +
           chalk.gray(
@@ -205,7 +223,9 @@ function formatDiscoverReport(
   }
   const clean = report.repositories.filter(repo => repo.status === 'clean');
   if (clean.length > 0) {
-    const shown = clean.slice(0, 20).map(repo => repo.fullName);
+    const shown = clean
+      .slice(0, 20)
+      .map(repo => repo.fullName + (repo.confidence === 'low' ? ' (low confidence)' : ''));
     const names =
       shown.join(', ') +
       (clean.length > shown.length
@@ -214,9 +234,21 @@ function formatDiscoverReport(
     lines.push(chalk.gray('  Scanned with no matching call sites: ' + names));
   }
   if (consumersToAdd.length > 0) {
+    const lowConfidenceUrls = new Set(
+      report.repositories
+        .filter(repo => repo.confidence === 'low')
+        .map(repo => repo.htmlUrl.replace(/\/+$/, '') + '.git'),
+    );
     lines.push('');
     lines.push(
-      chalk.gray('  Discovered consumers: ' + consumersToAdd.map(entry => entry.repo).join(', ')),
+      chalk.gray(
+        '  Discovered consumers: ' +
+          consumersToAdd
+            .map(entry =>
+              lowConfidenceUrls.has(entry.repo) ? entry.repo + ' (low confidence)' : entry.repo,
+            )
+            .join(', '),
+      ),
     );
   }
   lines.push('');
@@ -231,10 +263,12 @@ function formatDiscoverReport(
  * mantior discover --org <org>
  *
  * Lists the organization's repositories through the REST repositories API,
- * scans those with a recognized root manifest using the existing call-site
- * scanner, prints the blast-radius report and offers to add the discovered
- * consumers to mantior.yaml. Read-only unless --write (or a confirmed prompt)
- * rewrites the config file.
+ * scans candidates with the existing call-site scanner - in the language a
+ * recognized root manifest names, or with the regex fallback (language
+ * "unknown", low confidence) when no root manifest is recognized - prints the
+ * blast-radius report and offers to add the discovered consumers to
+ * mantior.yaml. Read-only unless --write (or a confirmed prompt) rewrites the
+ * config file.
  */
 export async function discoverCommand(
   options: DiscoverCliOptions,

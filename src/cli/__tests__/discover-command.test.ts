@@ -247,15 +247,24 @@ describe('discoverCommand', () => {
     ]);
     expect(parsed.summary).toEqual({
       listed: 3,
-      scanned: 2,
+      scanned: 3,
       withCallSites: 2,
-      clean: 0,
+      clean: 1,
       unverifiable: 0,
-      skipped: 1,
+      skipped: 0,
       callSites: 2,
       astCallSites: 2,
       regexMatches: 0,
     });
+    const docs = parsed.repositories.find(entry => entry.fullName === 'acme/docs');
+    expect(docs).toMatchObject({
+      status: 'clean',
+      language: 'unknown',
+      scanner: 'regex',
+      confidence: 'low',
+      callSites: [],
+    });
+    expect(docs?.manifest).toBeUndefined();
     expect(parsed.repositories.find(entry => entry.fullName === 'acme/web')?.configured).toBe(true);
     expect(parsed.repositories.find(entry => entry.fullName === 'acme/admin')?.configured).toBe(
       false,
@@ -348,6 +357,50 @@ describe('discoverCommand', () => {
     expect(rerun.consumersToAdd).toEqual([]);
     expect(rerun.write).toEqual({ performed: false, path: configPath, added: 0, existing: 0 });
     expect(output()).toContain('No new consumers to add; mantior.yaml is unchanged.');
+  });
+
+  it('flags manifest-less repositories as low confidence and can write language unknown', async () => {
+    writeConfig(configYaml({ withConsumer: false }));
+    manifestByRepo.site = ['README.md'];
+    manifestByRepo.docs = ['README.md'];
+    listOrganizationRepositories.mockResolvedValue([
+      repo({ name: 'site', language: undefined }),
+      repo({ name: 'docs', language: undefined }),
+    ]);
+    findCallSites.mockImplementation(async (repoPath: string) =>
+      repoByDir.get(repoPath) === 'site'
+        ? [makeSite(repoPath, 'public/app.js', 9, removedEmail)]
+        : [],
+    );
+
+    const report = await discoverCommand(
+      { org: 'acme', config: configPath, write: true },
+      baseDeps(),
+    );
+
+    expect(report.consumersToAdd).toEqual([
+      {
+        repo: 'https://github.com/acme/site.git',
+        branch: 'main',
+        language: 'unknown',
+        platform: 'github',
+      },
+    ]);
+    const text = output();
+    expect(text).toContain(
+      'Low confidence: 2 scanned without a recognized root manifest (language: unknown, regex fallback) - review before trusting clean results',
+    );
+    expect(text).toContain('regex fallback (low confidence) - review');
+    expect(text).toContain('https://github.com/acme/site.git (low confidence)');
+    expect(text).toContain('Scanned with no matching call sites: acme/docs (low confidence)');
+    expect(loadConfig(configPath).consumers).toEqual([
+      {
+        repo: 'https://github.com/acme/site.git',
+        branch: 'main',
+        language: 'unknown',
+        platform: 'github',
+      },
+    ]);
   });
 
   it('prompts on a TTY and writes when the user confirms', async () => {
