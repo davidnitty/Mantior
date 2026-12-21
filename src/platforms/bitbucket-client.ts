@@ -1,6 +1,6 @@
 import { logger } from '../logger';
 
-import { PlatformHttpClient } from './http';
+import { PlatformHttpClient, isTransientPlatformError, pushAccessUnverifiable } from './http';
 import type {
   CIResult,
   OpenPullRequestInput,
@@ -101,6 +101,9 @@ export class BitbucketClient implements PlatformClient {
       // A workspace member may push, unless the role is read-only.
       return member.permission !== 'member';
     } catch (error) {
+      if (isTransientPlatformError(error)) {
+        throw pushAccessUnverifiable('Bitbucket', ref.fullPath, error);
+      }
       logger.debug(
         { workspace: ref.owner, error: error instanceof Error ? error.message : error },
         'No write access to the Bitbucket workspace',

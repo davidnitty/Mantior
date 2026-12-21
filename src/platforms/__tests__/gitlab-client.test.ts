@@ -79,6 +79,17 @@ describe('GitLabClient', () => {
     expect(await client.canPushDirectly(ref)).toBe(false);
   });
 
+  it('reports a transient failure instead of no push access', async () => {
+    mockRequest.mockRejectedValue(
+      Object.assign(new Error('gateway'), { isAxiosError: true, response: { status: 503 } }),
+    );
+    const client = new GitLabClient({ token: 'token' });
+
+    await expect(client.canPushDirectly(ref)).rejects.toThrow(
+      'Could not verify push access to group/web on GitLab: gateway (HTTP 503)',
+    );
+  });
+
   it('forks a project it may not push to', async () => {
     mockRequest
       .mockResolvedValueOnce({ data: { permissions: {} } })

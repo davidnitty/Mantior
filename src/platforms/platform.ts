@@ -117,7 +117,13 @@ export interface PlatformClient {
   readonly platform: PlatformKind;
   /** The authenticated user on this platform. */
   getAuthenticatedUser(): Promise<string>;
-  /** Whether the authenticated user may push to the repository directly. */
+  /**
+   * Whether the authenticated user may push to the repository directly.
+   * Returns false only when the platform answered that direct push is not
+   * allowed (a definitive 403/404); a failure to ask - network error, timeout,
+   * rate limit, 5xx - is retried and then throws instead of masquerading as
+   * "no access".
+   */
   canPushDirectly(ref: RepoRef): Promise<boolean>;
   /** A fork of the repository to push to, created when it does not exist yet. */
   ensureFork(ref: RepoRef): Promise<string>;

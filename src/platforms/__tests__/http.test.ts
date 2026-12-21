@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import axios from 'axios';
 
-import { PlatformApiError, PlatformHttpClient, toPlatformError } from '../http';
+import {
+  PlatformApiError,
+  PlatformHttpClient,
+  isTransientPlatformError,
+  platformErrorStatus,
+  pushAccessUnverifiable,
+  toPlatformError,
+} from '../http';
 
 const mockRequest = jest.fn<(config: Record<string, unknown>) => Promise<{ data: unknown }>>();
 
@@ -111,5 +118,36 @@ describe('toPlatformError', () => {
 
     expect(error.status).toBeUndefined();
     expect(error.message).toBe('network down');
+  });
+});
+
+describe('platform error classification', () => {
+  it('reads the status of PlatformApiError, axios and plain error shapes', () => {
+    expect(platformErrorStatus(new PlatformApiError('nope', 403))).toBe(403);
+    expect(platformErrorStatus(Object.assign(new Error('x'), { status: 401 }))).toBe(401);
+    expect(platformErrorStatus(Object.assign(new Error('x'), { response: { status: 503 } }))).toBe(
+      503,
+    );
+    expect(platformErrorStatus(new Error('network down'))).toBeUndefined();
+  });
+
+  it('treats network errors, 429 and 5xx as transient, and other 4xx as definitive', () => {
+    expect(isTransientPlatformError(new Error('network down'))).toBe(true);
+    expect(isTransientPlatformError(new PlatformApiError('slow down', 429))).toBe(true);
+    expect(isTransientPlatformError(new PlatformApiError('broken', 502))).toBe(true);
+    expect(isTransientPlatformError(new PlatformApiError('forbidden', 403))).toBe(false);
+    expect(isTransientPlatformError(new PlatformApiError('missing', 404))).toBe(false);
+  });
+
+  it('builds a clear error when push access could not be checked', () => {
+    const error = pushAccessUnverifiable(
+      'GitHub',
+      'acme/web',
+      new PlatformApiError('fetch failed', 500),
+    );
+
+    expect(error).toBeInstanceOf(PlatformApiError);
+    expect(error.status).toBe(500);
+    expect(error.message).toBe('Could not verify push access to acme/web on GitHub: fetch failed');
   });
 });

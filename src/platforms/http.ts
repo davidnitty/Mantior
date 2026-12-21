@@ -87,3 +87,34 @@ export function toPlatformError(error: unknown): PlatformApiError {
   }
   return new PlatformApiError(error instanceof Error ? error.message : String(error));
 }
+
+/** The HTTP status carried by a platform API failure, when there was one. */
+export function platformErrorStatus(error: unknown): number | undefined {
+  const candidate = error as
+    { status?: unknown; statusCode?: unknown; response?: { status?: unknown } } | null | undefined;
+  const status = candidate?.status ?? candidate?.statusCode ?? candidate?.response?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/**
+ * Whether a platform failure is transient - a network error, a 429 or a 5xx -
+ * rather than a definitive answer. Throttling and outages say nothing about
+ * access; only a 4xx that is not a rate limit does.
+ */
+export function isTransientPlatformError(error: unknown): boolean {
+  const status = platformErrorStatus(error);
+  return status === undefined || status === 429 || status >= 500;
+}
+
+/** The error a platform client throws when push access could not be checked. */
+export function pushAccessUnverifiable(
+  platform: string,
+  refPath: string,
+  error: unknown,
+): PlatformApiError {
+  const message = error instanceof Error ? error.message : String(error);
+  return new PlatformApiError(
+    `Could not verify push access to ${refPath} on ${platform}: ${message}`,
+    platformErrorStatus(error),
+  );
+}

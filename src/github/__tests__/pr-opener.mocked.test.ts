@@ -142,6 +142,21 @@ describe('PROpener (mocked GitHub)', () => {
     expect(mockGit.addRemote).toHaveBeenCalledTimes(1);
   });
 
+  it('does not fall back to a fork when push access cannot be verified', async () => {
+    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
+    mockOctokitApi.repos.getCollaboratorPermissionLevel.mockRejectedValue(
+      Object.assign(new Error('fetch failed'), { status: 500 }),
+    );
+    mockOctokitApi.repos.createFork.mockClear();
+
+    const opener = new PROpener(config);
+    await expect(
+      opener.createPR(testDir, 'https://github.com/acme/web.git', 'main', {}, [change]),
+    ).rejects.toThrow('Could not verify push access to acme/web on GitHub: fetch failed');
+    expect(mockOctokitApi.repos.createFork).not.toHaveBeenCalled();
+    expect(mockGit.push).not.toHaveBeenCalled();
+  });
+
   it('propagates PR creation failures', async () => {
     mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
     mockOctokitApi.repos.getCollaboratorPermissionLevel.mockResolvedValue({

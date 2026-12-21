@@ -1,6 +1,6 @@
 import { logger } from '../logger';
 
-import { PlatformHttpClient } from './http';
+import { PlatformHttpClient, isTransientPlatformError, pushAccessUnverifiable } from './http';
 import type {
   CIResult,
   OpenPullRequestInput,
@@ -196,6 +196,9 @@ export class AzureDevOpsClient implements PlatformClient {
       const repository = await this.repository(ref);
       return repository.permissions?.push === true;
     } catch (error) {
+      if (isTransientPlatformError(error)) {
+        throw pushAccessUnverifiable('Azure DevOps', ref.fullPath, error);
+      }
       logger.debug(
         { repo: ref.fullPath, error: error instanceof Error ? error.message : error },
         'No direct write access to the Azure DevOps repository',

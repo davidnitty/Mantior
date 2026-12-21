@@ -2,6 +2,7 @@ import { Octokit } from '@octokit/rest';
 
 import { logger } from '../logger';
 
+import { isTransientPlatformError, platformErrorStatus, pushAccessUnverifiable } from './http';
 import type {
   CIResult,
   CreateIssueInput,
@@ -22,13 +23,44 @@ export interface GitHubClientOptions {
   ciTimeoutMs?: number;
   /** How often CI checks are polled. */
   ciPollIntervalMs?: number;
+  /** Base delay between retries of a transient push-access probe failure. */
+  retryDelayMs?: number;
 }
 
 const DEFAULT_CI_TIMEOUT_MS = 10 * 60 * 1000;
 const DEFAULT_CI_POLL_MS = 10_000;
+const DEFAULT_RETRY_DELAY_MS = 1000;
+const PUSH_ACCESS_ATTEMPTS = 3;
+const RATE_LIMIT_PATTERN = /\brate limit\b/i;
 
 function delay(ms: number): Promise<void> {
   return new Promise(resolvePromise => setTimeout(resolvePromise, ms));
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * GitHub reports primary and secondary rate limits as a 403 with a rate-limit
+ * message; Octokit wraps network errors as a 500. Neither says anything about
+ * push access, so both are transient.
+ */
+function isTransientGitHubError(error: unknown): boolean {
+  return RATE_LIMIT_PATTERN.test(errorMessage(error)) || isTransientPlatformError(error);
+}
+
+/**
+ * Only a non-rate-limit 403 or a 404 from the permission endpoint is GitHub
+ * answering that the authenticated user may not push directly (or cannot see
+ * the repository). Everything else is a failure to ask, not a "no".
+ */
+function isNoDirectAccessAnswer(error: unknown): boolean {
+  if (isTransientGitHubError(error)) {
+    return false;
+  }
+  const status = platformErrorStatus(error);
+  return status === 403 || status === 404;
 }
 
 /** The API base URL of a GitHub installation. */
@@ -93,6 +125,7 @@ export class GitHubClient implements PlatformClient {
   private readonly octokit: Octokit;
   private readonly ciTimeoutMs: number;
   private readonly ciPollIntervalMs: number;
+  private readonly retryDelayMs: number;
 
   constructor(private readonly options: GitHubClientOptions) {
     const baseUrl = githubApiBaseUrl(options.baseUrl);
@@ -103,6 +136,7 @@ export class GitHubClient implements PlatformClient {
     });
     this.ciTimeoutMs = options.ciTimeoutMs ?? DEFAULT_CI_TIMEOUT_MS;
     this.ciPollIntervalMs = options.ciPollIntervalMs ?? DEFAULT_CI_POLL_MS;
+    this.retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   }
 
   async getAuthenticatedUser(): Promise<string> {
@@ -111,21 +145,45 @@ export class GitHubClient implements PlatformClient {
   }
 
   async canPushDirectly(ref: RepoRef): Promise<boolean> {
-    try {
+    const probe = async (): Promise<boolean> => {
       const user = await this.getAuthenticatedUser();
-      const { data } = await this.octokit.repos.getCollaboratorPermissionLevel({
-        owner: ref.owner,
-        repo: ref.repo,
-        username: user,
-      });
-      return data.permission === 'admin' || data.permission === 'write';
-    } catch (error) {
-      logger.debug(
-        { owner: ref.owner, repo: ref.repo, error: error instanceof Error ? error.message : error },
-        'No direct write access to the repository',
-      );
-      return false;
+      try {
+        const { data } = await this.octokit.repos.getCollaboratorPermissionLevel({
+          owner: ref.owner,
+          repo: ref.repo,
+          username: user,
+        });
+        return data.permission === 'admin' || data.permission === 'write';
+      } catch (error) {
+        if (isNoDirectAccessAnswer(error)) {
+          logger.debug(
+            { owner: ref.owner, repo: ref.repo, error: errorMessage(error) },
+            'No direct write access to the repository',
+          );
+          return false;
+        }
+        throw error;
+      }
+    };
+
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= PUSH_ACCESS_ATTEMPTS; attempt++) {
+      try {
+        return await probe();
+      } catch (error) {
+        lastError = error;
+        if (!isTransientGitHubError(error) || attempt === PUSH_ACCESS_ATTEMPTS) {
+          break;
+        }
+        logger.warn(
+          { owner: ref.owner, repo: ref.repo, attempt, error: errorMessage(error) },
+          'Could not check push access; retrying',
+        );
+        await delay(attempt * this.retryDelayMs);
+      }
     }
+
+    throw pushAccessUnverifiable('GitHub', ref.fullPath, lastError);
   }
 
   async ensureFork(ref: RepoRef): Promise<string> {

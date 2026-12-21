@@ -78,6 +78,17 @@ describe('BitbucketClient', () => {
     expect(await client.canPushDirectly(ref)).toBe(false);
   });
 
+  it('reports a transient failure instead of no push access', async () => {
+    mockRequest.mockRejectedValue(
+      Object.assign(new Error('gateway'), { isAxiosError: true, response: { status: 503 } }),
+    );
+    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+
+    await expect(client.canPushDirectly(ref)).rejects.toThrow(
+      'Could not verify push access to acme/web on Bitbucket: gateway (HTTP 503)',
+    );
+  });
+
   it('forks a repository it may not push to', async () => {
     mockRequest.mockResolvedValue({ data: { owner: { username: 'mantior-bot' } } });
     const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
