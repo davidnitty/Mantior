@@ -67,7 +67,7 @@ export async function loadCurrentUser(apiClient: {
     'src/users.ts': `import type { User } from './client';
 
 export function extractEmail(response: { data: User }): string {
-  const { email, } = response;
+  const { email } = response;
   return email;
 }
 `,

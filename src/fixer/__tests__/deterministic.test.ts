@@ -105,6 +105,84 @@ describe('DeterministicFixer', () => {
       }
     });
 
+    it('rewrites bare shorthand destructuring and its references', async () => {
+      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
+      const filePath = join(testDir, 'users.ts');
+      writeFileSync(
+        filePath,
+        'const { amount } = response.body;\nconst payload = { amount };\nreturn payload.amount;\n',
+        'utf8',
+      );
+
+      try {
+        const change = {
+          type: 'property_renamed',
+          property: 'amount',
+          newProperty: 'amount_cents',
+          severity: 'breaking',
+          message: 'renamed',
+        } as BreakingChange;
+        const callSite: CallSite = {
+          file: filePath,
+          line: 1,
+          column: 8,
+          node: null,
+          change,
+          matchText: 'amount',
+          context: {
+            surroundingCode: 'const { amount } = response.body;',
+            objectChain: ['response', 'body', 'amount'],
+          },
+        };
+
+        const outcome = await fixer.applyFixes([callSite], config, [change]);
+
+        expect(outcome.fixedFiles[filePath]).toBe(
+          'const { amount_cents } = response.body;\nconst payload = { amount_cents };\nreturn payload.amount_cents;\n',
+        );
+        expect(outcome.manualInterventions).toHaveLength(0);
+      } finally {
+        rmSync(testDir, { recursive: true, force: true });
+      }
+    });
+
+    it('rewrites a multiline shorthand binding without a trailing comma', async () => {
+      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
+      const filePath = join(testDir, 'users.ts');
+      writeFileSync(filePath, 'const {\n  amount\n} = response.body;\nreturn amount;\n', 'utf8');
+
+      try {
+        const change = {
+          type: 'property_renamed',
+          property: 'amount',
+          newProperty: 'amount_cents',
+          severity: 'breaking',
+          message: 'renamed',
+        } as BreakingChange;
+        const callSite: CallSite = {
+          file: filePath,
+          line: 2,
+          column: 2,
+          node: null,
+          change,
+          matchText: 'amount',
+          context: {
+            surroundingCode: '  amount',
+            objectChain: ['response', 'body', 'amount'],
+          },
+        };
+
+        const outcome = await fixer.applyFixes([callSite], config, [change]);
+
+        expect(outcome.fixedFiles[filePath]).toBe(
+          'const {\n  amount_cents\n} = response.body;\nreturn amount_cents;\n',
+        );
+        expect(outcome.manualInterventions).toHaveLength(0);
+      } finally {
+        rmSync(testDir, { recursive: true, force: true });
+      }
+    });
+
     it('routes unfixable changes to manual interventions', async () => {
       const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
       const filePath = join(testDir, 'payment.ts');
