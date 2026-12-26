@@ -119,28 +119,53 @@ clones `size: 0` repositories without `--branch` and classifies them from the ch
 
 ## Rehearsing the regex fallback consumer
 
-`static-site` exercises the regex fallback for `mantior fix` without touching the
-verification loop:
+`static-site` exercises the full verification loop through the regex fallback:
 
 1. Use a rename diff (`email` -> `emailAddress` in `User`) with
    `mappings: [{ old_path: User.email, new_path: User.emailAddress }]` and a
    `mantior.yaml` whose single consumer is `https://github.com/mantior-labs/static-site.git`
-   (`main`, `unknown`, `github`), with `rules.auto_pr: false` and
+   (`main`, `unknown`, `github`), with `rules.auto_pr: true` and
    `validation.enabled: false`.
-2. Run `mantior fix --dry-run --json -c mantior.yaml` with `GITHUB_TOKEN` set and a
-   disposable home. Expected: `status: success`, `changesDetected: 1`,
-   `consumersScanned: 1`, `prsOpened: 0`, `errorsCount: 0`, and
-   `dryRun.changedFiles: ["public/app.mjs", "public/client.js"]` (`risk: low`). The log
-   shows `Language not supported, using regex fallback`, `Call sites located`
-   `callSites: 3`, and deterministic fixes on `public/client.js:2` and
-   `public/app.mjs:2`.
-3. Read `manualInterventions` carefully: `public/app.mjs` has two call sites for the
-   same property rename, and the deterministic fix rewrites every matching token in
-   the file when it handles line 2. By the time it reaches the line 3 site the token is
-   already renamed, so nothing is left to replace there and the site is recorded as a
-   manual intervention (`manualInterventions: 1`) even though both files are fully
-   rewritten. The full fix -> PR -> verify loop has not been rehearsed on
-   `static-site`.
+2. Run `mantior fix --json -c mantior.yaml` with `GITHUB_TOKEN` set and a
+   disposable home (`USERPROFILE` / `HOME`; set `GIT_AUTHOR_NAME`,
+   `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` for the PR
+   commit). A first attempt can fail with a transient clone timeout
+   (`errorsCount: 1`, `prsOpened: 0`, no PR); retry. Expected on success:
+   `status: success`, `changesDetected: 1`, `consumersScanned: 1`, `prsOpened: 1`,
+   `manualInterventions: 1`, `errorsCount: 0`. `fix` opens a migration PR (PR #1 in
+   the 2026-12-26 run) and a tracking Issue (#2) with two proposed call sites
+   (`public/client.js:2`, `public/app.mjs:2`). The PR rewrites both files fully
+   (`public/app.mjs`: `const { emailAddress } = response; return emailAddress;`;
+   `public/client.js`: `response.data.emailAddress`); the third call site
+   (`public/app.mjs:3`) is the overlapping-rename site counted under
+   `manualInterventions` and is not a proposed site on the Issue. The PR body
+   reports `2` automated fixes, `1 change(s) still need a human`, risk `30/100 —
+   medium`, and a migration graph whose call-site labels show the temp clone path
+   (`...\Temp\mantior-consumer-...`).
+3. Squash-merge the PR (`merge_method: squash`) and run
+   `mantior verify --repo mantior-labs/static-site --pr <number> --sha <merge_commit_sha> --json -c mantior.yaml`
+   with the same disposable home. Expected: `state: verified`, `verified: 2`,
+   `unverifiable: 0`, `observationHealth: fresh`, `consecutiveFailures: 0`; the
+   tracking Issue closes (`state_reason: completed`) with the `Verified at <sha>.`
+   comment; `mantior status --json` (it takes no `-c` option and reads the default
+   DB in the disposable home) lists the migration under `migrationFunnel` as
+   `verified` (`count: 1`, `hours: 4`, `cost: 400`, `USD`).
+4. Run the reset script to restore the seed files on `main` (the Issue is closed,
+   so it is left alone; leftover `mantior/auto-fix-*` branches are deleted), then
+   run `mantior verify --repo mantior-labs/static-site --json -c mantior.yaml`.
+   Expected: the repository wrapper reports `state: regression`, `regression: 2`,
+   both sites `reappeared at HEAD`, `observationHealth: fresh`; the Issue reopens
+   (`state_reason: reopened`) with the `Regression at <sha>.` comment listing
+   `public/app.mjs:2` and `public/client.js:2`. Repeated HEAD runs do not add
+   duplicate comments.
+5. Simulate revoked access with an invalid token (`GITHUB_TOKEN=invalid` for the
+   verify call; do not revoke or overwrite the real credential). Expected:
+   `state: unverifiable`, `verified: 0`, `unverifiable: 2`, `observationHealth:
+   unreachable`, `consecutiveFailures: 1`, `lastSuccessfulScanAt` unchanged, and
+   the Issue stays open with no new comment; the migration is never advertised as
+   verified.
+6. Run the reset script again to leave the fixtures in their seed state (it closes
+   the reopened Issue with `Closed as part of the mantior-labs fixture reset.`).
 
 ## Known limits of the fixtures
 
@@ -148,11 +173,12 @@ verification loop:
   covered by `organization-discovery.test.ts` and a local bare-repo check.
 - `docs-portal` has no code at all; it exercises a low-confidence `clean` result.
   `static-site` exercises low-confidence regex matches (`call_sites` with three
-  matches), writing a `language: unknown` consumer, and a regex-fallback
-  `mantior fix --dry-run`; its fix -> PR -> verify loop is not rehearsed. A diff whose
-  only searchable change is `schema_renamed` is reported `unverifiable` for
-  regex-scanned and Python repositories (the regex and Python scanners search only
-  `property_removed` and `property_renamed` by property name).
+  matches), writing a `language: unknown` consumer, and the full regex-fallback
+  fix -> PR -> verify loop (PR #1, Issue #2, `verified` -> `regression` ->
+  `unverifiable`). A diff whose only searchable change is `schema_renamed` is
+  reported `unverifiable` for regex-scanned and Python repositories (the regex and
+  Python scanners search only `property_removed` and `property_renamed` by property
+  name).
 - The deterministic fixer is a property-token rename, not a scope-aware refactor: it
   rewrites matching tokens across the file. An explicit destructuring alias
   (`const { email: mail } = response;`) keeps its local name and only the property
@@ -160,6 +186,12 @@ verification loop:
   two call sites for the same rename, the first site's file-wide rewrite also renames
   the second; the second site is then counted under `manualInterventions` even though
   the file is fully rewritten (observed on `static-site` `public/app.mjs` lines 2-3).
+- Observed on `static-site`: the PR body's migration-graph call-site labels show the
+  absolute temp clone path (`C:\Users\...\Temp\mantior-consumer-...`) instead of
+  repository-relative paths, and the tracking Issue proposes only the two call sites
+  the deterministic fixer handled (`public/client.js:2`, `public/app.mjs:2`), not the
+  overlapping site at `public/app.mjs:3` that is counted under
+  `manualInterventions`.
 
 ## Live rehearsal record
 
@@ -186,6 +218,32 @@ reported `listed 3`, `scanned 3`, `withCallSites 2`, `clean 1`, `unverifiable 0`
 `docs-portal` clone timeout and honestly reported `docs-portal` as `unverifiable`;
 the next attempt was clean. `discover --write --json` persisted `static-site` in
 `mantior.yaml` with `language: unknown`, and `mantior fix --dry-run --json` on that
-consumer reported `manualInterventions: 1` as described above. Only the dry-run was
-performed for `static-site`; the full fix -> PR -> verify loop was not run for it.
-The `web-checkout` verification loop record above is unchanged.
+consumer reported `manualInterventions: 1` as described above.
+
+On 2026-12-26 (v1.6.2 build, isolated DB), the full fix -> PR -> verify loop ran live
+against `mantior-labs/static-site` (`language: unknown`). The first `mantior fix`
+attempt failed with a transient `github.com:443` clone timeout (`errorsCount: 1`,
+`prsOpened: 0`, no PR); the retry opened PR #1 and tracking Issue #2 (`2` proposed
+sites: `public/client.js:2`, `public/app.mjs:2`; `manualInterventions: 1`; PR body
+`2` automated fixes; risk `30/100 — medium`; migration tax 1 repo / 4 h / $400).
+Squash merge `3596ccded2e5f483a0e7fb54a3b87f30a84428ba`; `mantior verify --pr 1 --sha
+3596ccded2e5f483a0e7fb54a3b87f30a84428ba` returned `state: verified` (`verified: 2`,
+`unverifiable: 0`, health `fresh`, failures 0, `lastSuccessfulScanAt`
+`2026-12-26T11:14:07.389Z`), closed Issue #2 with `✅ **Verified at 3596ccded2e5.**
+Every proposed call site is gone from the re-scan.`, and `mantior status --json`
+showed `migrationFunnel: [{ state: verified, count: 1, hours: 4, cost: 400, currency:
+USD }]` (`totalScans: 2`, `totalPRsOpened: 1`, `errorRate: 50` because the failed
+first attempt is a scan row). Resetting the seed (main at
+`cf43ef55fa7bf53517caa25c14d74f5ed62c3471`) and running `mantior verify --repo
+mantior-labs/static-site` gave `state: regression` (`regression: 2`, `2 verified call
+site(s) reappeared at HEAD`, health `fresh`) and reopened Issue #2 (`state_reason:
+reopened`) with `🔁 **Regression at cf43ef55fa7b.**` listing `public/app.mjs:2` and
+`public/client.js:2`; a verify call with `GITHUB_TOKEN=invalid` gave `state:
+unverifiable` (`verified: 0`, `unverifiable: 2`, health `unreachable`, failures 1,
+`lastSuccessfulScanAt` unchanged at `2026-12-26T11:17:30.226Z`) and left the Issue
+open with no new comment. A final reset restored the seed files and closed Issue #2
+with `Closed as part of the mantior-labs fixture reset.`; the fixture org is left in
+seed state (only `main`, no `mantior/auto-fix-*` branches, PR #1 merged, Issue #2
+closed). As on `web-checkout`, the rehearsal used the operator's `repo`-scoped token
+(comments authored by `davidnitty`), not the `mantior-verify` App installation token;
+webhook delivery was not exercised.
