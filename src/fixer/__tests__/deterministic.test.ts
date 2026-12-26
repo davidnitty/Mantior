@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { MantiorConfig } from '../../config/loader';
+import type { RipplefixConfig } from '../../config/loader';
 import type { BreakingChange } from '../../diff/engine';
 import { SchemaContextProvider } from '../../knowledge/schema-context';
 import type { CallSite } from '../../scanner/ast-walker';
@@ -11,7 +11,7 @@ import { DeterministicFixer, FixComplexity } from '../deterministic';
 describe('DeterministicFixer', () => {
   const fixer = new DeterministicFixer();
 
-  const config: MantiorConfig = {
+  const config: RipplefixConfig = {
     api: {
       name: 'Payment API',
       spec: 'v2.yaml',
@@ -67,7 +67,7 @@ describe('DeterministicFixer', () => {
 
   describe('applyFixes', () => {
     it('applies mapping-based deterministic renames', async () => {
-      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
+      const testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixer-'));
       const filePath = join(testDir, 'payment.ts');
       writeFileSync(
         filePath,
@@ -106,7 +106,7 @@ describe('DeterministicFixer', () => {
     });
 
     it('rewrites bare shorthand destructuring and its references', async () => {
-      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
+      const testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixer-'));
       const filePath = join(testDir, 'users.ts');
       writeFileSync(
         filePath,
@@ -147,7 +147,7 @@ describe('DeterministicFixer', () => {
     });
 
     it('rewrites a multiline shorthand binding without a trailing comma', async () => {
-      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
+      const testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixer-'));
       const filePath = join(testDir, 'users.ts');
       writeFileSync(filePath, 'const {\n  amount\n} = response.body;\nreturn amount;\n', 'utf8');
 
@@ -184,7 +184,7 @@ describe('DeterministicFixer', () => {
     });
 
     it('routes unfixable changes to manual interventions', async () => {
-      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-'));
+      const testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixer-'));
       const filePath = join(testDir, 'payment.ts');
       writeFileSync(filePath, 'const total = response.user_id;\n', 'utf8');
 
@@ -238,7 +238,7 @@ describe('DeterministicFixer', () => {
         }),
       })) as unknown as typeof fetch;
 
-      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-llm-'));
+      const testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixer-llm-'));
       const filePath = join(testDir, 'payment.ts');
       writeFileSync(filePath, 'const total = response.user_id;\n', 'utf8');
 
@@ -300,7 +300,7 @@ describe('DeterministicFixer', () => {
         };
       }) as unknown as typeof fetch;
 
-      const testDir = mkdtempSync(join(tmpdir(), 'mantior-fixer-schema-'));
+      const testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixer-schema-'));
       const filePath = join(testDir, 'payment.ts');
       writeFileSync(filePath, 'const total = response.user_id;\n', 'utf8');
 

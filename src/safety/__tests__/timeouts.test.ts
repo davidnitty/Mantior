@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { SafetyAuditLogger } from '../audit';
 import { TimeoutManager } from '../timeouts';
 
@@ -13,17 +13,17 @@ describe('TimeoutManager', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-timeouts-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-timeouts-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const manager = (config = {}): TimeoutManager =>
-    new TimeoutManager(config, new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new TimeoutManager(config, new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath)));
 
   it('resolves with the function result', async () => {
     const result = await manager().execute(async () => 'ok', {

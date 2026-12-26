@@ -95,7 +95,7 @@ describe('dashboard api', () => {
   it('serves the metrics exposition', async () => {
     const { status, body } = await getText('/api/metrics');
     expect(status).toBe(200);
-    expect(body).toContain('mantior_errors_total');
+    expect(body).toContain('ripplefix_errors_total');
   });
 
   it('serves the approval history', async () => {

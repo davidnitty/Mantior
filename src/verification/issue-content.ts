@@ -22,7 +22,7 @@ function location(site: IssueSite): string {
 
 /** The title of the tracking Issue for a migration. */
 export function migrationIssueTitle(apiName: string, siteCount: number): string {
-  return '[Mantior] Migrate to ' + apiName + ': ' + String(siteCount) + ' call site(s) to update';
+  return '[Ripplefix] Migrate to ' + apiName + ': ' + String(siteCount) + ' call site(s) to update';
 }
 
 /** The body of the tracking Issue opened when the migration PR is opened. */
@@ -33,7 +33,10 @@ export function migrationIssueBody(input: {
   sites: readonly IssueSite[];
 }): string {
   const out: string[] = [];
-  out.push('Mantior opened a migration pull request for ' + input.apiName + ': ' + input.prUrl, '');
+  out.push(
+    'Ripplefix opened a migration pull request for ' + input.apiName + ': ' + input.prUrl,
+    '',
+  );
   out.push('## Breaking changes', '');
   for (const change of input.changes) {
     out.push('- **' + change.type + '**: ' + change.message);
@@ -90,7 +93,7 @@ export function verificationComment(input: {
       out.push(
         '❓ **Unverifiable' +
           at +
-          '.** Mantior could not re-scan this repository' +
+          '.** Ripplefix could not re-scan this repository' +
           detail +
           '. Silence is not success; the Issue stays open.',
       );

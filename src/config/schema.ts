@@ -7,20 +7,20 @@ import { z } from 'zod';
 const PLATFORM_KINDS = ['github', 'gitlab', 'bitbucket', 'azuredevops'] as const;
 
 /**
- * The Zod schema for a Mantior config file (`mantior.yaml`).
+ * The Zod schema for a Ripplefix config file (`ripplefix.yaml`).
  *
  * This is the single source of truth for the shape of the config:
- * - `mantior validate` reports structured errors against it;
+ * - `ripplefix validate` reports structured errors against it;
  * - the config watcher validates on every reload and keeps the last good
  *   config when an edit is invalid, so an in-progress save never crashes a
  *   long-running daemon;
- * - the inferred TypeScript type (`MantiorConfigSchema`) replaces the
+ * - the inferred TypeScript type (`RipplefixConfigSchema`) replaces the
  *   hand-rolled interfaces in `src/config/loader.ts`.
  *
  * Environment interpolation (`${VAR}`) runs before validation; this schema
  * only sees the post-interpolation values.
  */
-export const MantiorConfigSchema = z
+export const RipplefixConfigSchema = z
   .object({
     api: z.object({
       name: z.string().min(1),
@@ -55,7 +55,7 @@ export const MantiorConfigSchema = z
       .object({
         auto_pr: z.boolean().default(true),
         default_reviewer: z.string().optional(),
-        pr_labels: z.array(z.string()).default(['dependencies', 'mantior']),
+        pr_labels: z.array(z.string()).default(['dependencies', 'ripplefix']),
       })
       .default({}),
     mappings: z
@@ -101,18 +101,18 @@ export const MantiorConfigSchema = z
   })
   .strict();
 
-/** The Mantior config, as parsed by {@link MantiorConfigSchema}. */
-export type ParsedMantiorConfig = z.infer<typeof MantiorConfigSchema>;
+/** The Ripplefix config, as parsed by {@link RipplefixConfigSchema}. */
+export type ParsedRipplefixConfig = z.infer<typeof RipplefixConfigSchema>;
 
 /** A single validation step, as described by `validation.steps[]`. */
-export type ValidationStepConfig = ParsedMantiorConfig['validation'] extends
+export type ValidationStepConfig = ParsedRipplefixConfig['validation'] extends
   { steps: Array<infer S> } | undefined
   ? S
   : never;
 
 /**
  * One structured error from the config schema, with the dotted path of the
- * failing field. The `mantior validate` command turns these into the
+ * failing field. The `ripplefix validate` command turns these into the
  * `path -> message` lines it prints.
  */
 export interface ConfigSchemaError {
@@ -126,8 +126,8 @@ export interface ConfigSchemaError {
  */
 export function validateConfig(
   document: unknown,
-): { ok: true; config: ParsedMantiorConfig } | { ok: false; errors: ConfigSchemaError[] } {
-  const result = MantiorConfigSchema.safeParse(document);
+): { ok: true; config: ParsedRipplefixConfig } | { ok: false; errors: ConfigSchemaError[] } {
+  const result = RipplefixConfigSchema.safeParse(document);
   if (result.success) {
     return { ok: true, config: result.data };
   }

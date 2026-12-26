@@ -137,7 +137,7 @@ describe('createPlatformClient', () => {
     const bitbucket: RepoRef = { ...githubRef, platform: 'bitbucket' };
     const client = createPlatformClient(bitbucket, {
       bitbucket_token: 'token',
-      bitbucket_username: 'mantior-bot',
+      bitbucket_username: 'ripplefix-bot',
     });
 
     expect(client).toBeInstanceOf(BitbucketClient);

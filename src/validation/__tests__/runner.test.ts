@@ -13,7 +13,7 @@ describe('ValidationRunner', () => {
   let runner: ValidationRunner;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-runner-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-runner-'));
     runner = new ValidationRunner();
   });
 
@@ -122,7 +122,7 @@ describe('ValidationRunner script skipping', () => {
   let runner: ValidationRunner;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-skip-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-skip-'));
     runner = new ValidationRunner();
   });
 

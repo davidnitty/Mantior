@@ -6,11 +6,12 @@ import chalk from 'chalk';
 import { type Command } from 'commander';
 
 import { loadConfig } from '../config/loader';
+import { resolveConfigPath } from '../config/paths';
 import { ConfigWatcher } from '../config/watcher';
 import { formatCost, formatHours } from '../economics/migration-tax';
 import { startHealthServer } from '../health-server';
 import { Orchestrator } from '../orchestrator';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 import {
   MigrationService,
   type HeadVerificationResult,
@@ -30,7 +31,7 @@ import { statusCommand } from './status-command';
 
 export function setupGlobalCommands(program: Command): void {
   program
-    .name('mantior')
+    .name('ripplefix')
     .description('🛡️ Guardians of Your API Evolution.')
     .version(getVersion())
     .option('-v, --verbose', 'Enable verbose logging');
@@ -46,13 +47,13 @@ interface InitOptions {
 export function setupInitCommand(program: Command): void {
   program
     .command('init')
-    .description('Generate a sample mantior.yaml configuration file')
+    .description('Generate a sample ripplefix.yaml configuration file')
     .option('-f, --force', 'Overwrite existing config')
     .action((options: InitOptions) => {
-      const configPath = resolve(process.cwd(), 'mantior.yaml');
+      const configPath = resolve(process.cwd(), 'ripplefix.yaml');
 
       if (existsSync(configPath) && !options.force) {
-        console.log(chalk.yellow('⚠️  mantior.yaml already exists. Use --force to overwrite.'));
+        console.log(chalk.yellow('⚠️  ripplefix.yaml already exists. Use --force to overwrite.'));
         return;
       }
 
@@ -75,7 +76,7 @@ export function setupInitCommand(program: Command): void {
           ? 'https://api.myapi.com/v1/openapi.json'
           : 'https://api.example.com/v1/openapi.json';
 
-      const sampleConfig = `# 🛡️ Mantior Configuration
+      const sampleConfig = `# 🛡️ Ripplefix Configuration
 # ────────────────────────────
 # Generated: ${new Date().toISOString()}
 
@@ -96,7 +97,7 @@ security:
 rules:
   auto_pr: true
   default_reviewer: "@api-team"
-  pr_labels: ["dependencies", "mantior"]
+  pr_labels: ["dependencies", "ripplefix"]
 
 economics:
   # Engineering hours one consumer migration costs by hand.
@@ -119,12 +120,12 @@ notifications:
 `;
 
       writeFileSync(configPath, sampleConfig, 'utf8');
-      console.log(chalk.green('✅ Created mantior.yaml'));
+      console.log(chalk.green('✅ Created ripplefix.yaml'));
       console.log(chalk.gray('\n  Next steps:'));
-      console.log(chalk.gray('  1. Edit mantior.yaml with your API details'));
+      console.log(chalk.gray('  1. Edit ripplefix.yaml with your API details'));
       console.log(chalk.gray('  2. Create ./specs/ directory and add your OpenAPI specs'));
       console.log(chalk.gray('  3. Set GITHUB_TOKEN in .env'));
-      console.log(chalk.gray('  4. Run: mantior scan'));
+      console.log(chalk.gray('  4. Run: ripplefix scan'));
     });
 }
 
@@ -150,11 +151,11 @@ interface ValidationReport {
 export function setupValidateCommand(program: Command): void {
   program
     .command('validate')
-    .description('Validate your mantior.yaml configuration')
+    .description('Validate your ripplefix.yaml configuration')
     .option('-c, --config <path>', 'Path to config file')
     .option('--json', 'Output the result as JSON')
     .action((options: ValidateOptions) => {
-      const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
+      const configPath = resolveConfigPath(options.config);
       const absolutePath = resolve(process.cwd(), configPath);
       const json = options.json === true;
 
@@ -179,7 +180,9 @@ export function setupValidateCommand(program: Command): void {
           report.warnings.push('GITHUB_TOKEN is not set - any scan needing GitHub will fail');
         }
         if (config.consumers.length === 0) {
-          report.warnings.push('No consumers configured - "mantior scan" will report zero changes');
+          report.warnings.push(
+            'No consumers configured - "ripplefix scan" will report zero changes',
+          );
         }
 
         const specPath = config.api.spec;
@@ -266,8 +269,8 @@ export function setupScanCommand(program: Command): void {
     .option('-c, --config <path>', 'Path to config file')
     .option('--json', 'Output results in JSON format')
     .action(async (options: ScanOptions) => {
-      const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
-      output(options, chalk.blue('🔍 Mantior Scanning...\n'));
+      const configPath = resolveConfigPath(options.config);
+      output(options, chalk.blue('🔍 Ripplefix Scanning...\n'));
 
       try {
         const config = loadConfig(configPath);
@@ -320,7 +323,7 @@ export function setupScanCommand(program: Command): void {
           console.log('');
         }
 
-        console.log(chalk.gray('\n  Run "mantior fix" to automatically fix these changes.'));
+        console.log(chalk.gray('\n  Run "ripplefix fix" to automatically fix these changes.'));
       } catch (error) {
         console.log(chalk.red('❌ Scan failed:'));
         console.log(chalk.red(`  ${error instanceof Error ? error.message : String(error)}`));
@@ -339,7 +342,7 @@ export function setupDiscoverCommand(program: Command): void {
     .option('-c, --config <path>', 'Path to config file')
     .option('--platform <platform>', 'Platform to discover on (github)', 'github')
     .option('--json', 'Output results in JSON format')
-    .option('--write', 'Add discovered consumers to mantior.yaml without prompting')
+    .option('--write', 'Add discovered consumers to ripplefix.yaml without prompting')
     .action(async (options: DiscoverCliOptions) => {
       try {
         await discoverCommand(options);
@@ -367,11 +370,11 @@ export function setupFixCommand(program: Command): void {
     .option('--no-pr', 'Apply fixes locally but do NOT open PRs')
     .option('--json', 'Output results in JSON format')
     .action(async (options: FixOptions) => {
-      const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
+      const configPath = resolveConfigPath(options.config);
       const noPr = options.pr === false; // commander: --no-pr sets pr=false
       const dryRun = options.dryRun ?? false;
 
-      output(options, chalk.blue('\n   🛡️  MANTIOR'));
+      output(options, chalk.blue('\n   🛡️  RIPPLEFIX'));
       output(options, chalk.gray('   Guardians of Your API Evolution.\n'));
 
       try {
@@ -458,7 +461,7 @@ export function setupFixCommand(program: Command): void {
           console.log(chalk.yellow(`  Errors: ${result.errorsCount}`));
         }
 
-        const db = MantiorDatabase.getInstance();
+        const db = RipplefixDatabase.getInstance();
         const latestScan = db.getLatestScan();
         if (latestScan) {
           console.log(chalk.gray(`  Scan #${latestScan.id} recorded at ${latestScan.timestamp}`));
@@ -495,10 +498,10 @@ export function setupVerifyCommand(program: Command): void {
     .option('--sha <sha>', 'The merge commit SHA for --pr (looked up when omitted)')
     .option('--json', 'Output results in JSON format')
     .action(async (options: VerifyOptions) => {
-      const configPath = options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml';
+      const configPath = resolveConfigPath(options.config);
       try {
         const security = loadConfig(configPath).security;
-        const db = MantiorDatabase.getInstance();
+        const db = RipplefixDatabase.getInstance();
         const service = new MigrationService({ db });
 
         if (options.pr !== undefined) {
@@ -627,7 +630,7 @@ function printVerificationReport(report: VerificationReport, indent = ''): void 
 export function setupStatusCommand(program: Command): void {
   program
     .command('status')
-    .description('Show current Mantior status and historical metrics')
+    .description('Show current Ripplefix status and historical metrics')
     .option('--json', 'Output in JSON format')
     .action((options: { json?: boolean }) => {
       void statusCommand(options);
@@ -642,7 +645,7 @@ interface LogsOptions {
 export function setupLogsCommand(program: Command): void {
   program
     .command('logs')
-    .description('Show recent Mantior logs')
+    .description('Show recent Ripplefix logs')
     .option('-n, --tail <number>', 'Number of lines to show', '50')
     .option('--json', 'Output in JSON format')
     .action((options: LogsOptions) => {
@@ -700,7 +703,7 @@ interface RollbackOptions {
 export function setupRollbackCommand(program: Command): void {
   program
     .command('rollback')
-    .description('Undo the pull requests Mantior opened (close them, or revert a merged one)')
+    .description('Undo the pull requests Ripplefix opened (close them, or revert a merged one)')
     .option('-c, --config <path>', 'Path to config file (used for the platform tokens)')
     .option('--scan <id>', 'Scan whose pull requests to roll back (defaults to the latest)')
     .option('--pr <number>', 'Roll back a single pull request')
@@ -724,20 +727,20 @@ export function setupRollbackCommand(program: Command): void {
 export function setupServerCommand(program: Command): void {
   program
     .command('server')
-    .description('Run Mantior as a background server with webhooks')
+    .description('Run Ripplefix as a background server with webhooks')
     .option('-p, --port <number>', 'Port for health/metrics server', '8080')
-    .option('--watch', 'Watch mantior.yaml for changes and reload without restarting')
+    .option('--watch', 'Watch ripplefix.yaml for changes and reload without restarting')
     .action((options: ServerOptions) => {
       const port = Number.parseInt(options.port ?? process.env.HEALTH_PORT ?? '8080', 10);
       const watch = options.watch ?? false;
       console.log(
         chalk.blue(
-          `🛡️  Mantior Server starting on port ${port}...${watch ? ' (watching config)' : ''}`,
+          `🛡️  Ripplefix Server starting on port ${port}...${watch ? ' (watching config)' : ''}`,
         ),
       );
 
       startHealthServer(port);
-      console.log(chalk.green('✅ Mantior Server running'));
+      console.log(chalk.green('✅ Ripplefix Server running'));
       console.log(chalk.gray(`  Health:    http://localhost:${port}/health`));
       console.log(chalk.gray(`  Metrics:   http://localhost:${port}/metrics`));
       console.log(chalk.gray(`  Webhook:   http://localhost:${port}/webhook`));
@@ -769,7 +772,7 @@ export function setupServerCommand(program: Command): void {
         if (watcher.currentConfig) {
           console.log(
             chalk.gray(
-              `  Watching:   ${process.env.MANTIOR_CONFIG ?? 'mantior.yaml'} (initial: api=${watcher.currentConfig.api.name}, consumers=${watcher.currentConfig.consumers.length})`,
+              `  Watching:   ${resolveConfigPath()} (initial: api=${watcher.currentConfig.api.name}, consumers=${watcher.currentConfig.consumers.length})`,
             ),
           );
         } else {
@@ -782,7 +785,7 @@ export function setupServerCommand(program: Command): void {
 
       const shutdown = (): void => {
         watcher?.stop();
-        console.log(chalk.gray('\n  Stopping Mantior server.'));
+        console.log(chalk.gray('\n  Stopping Ripplefix server.'));
         process.exit(0);
       };
       process.on('SIGINT', shutdown);

@@ -1,15 +1,15 @@
 {
-  "name": "mantior",
+  "name": "ripplefix",
   "version": "1.6.2",
-  "description": "See your API's blast radius before you ship. Mantior maps who still calls a changing API, opens migration PRs, and verifies after merge that every call site is gone.",
+  "description": "See your API's blast radius before you ship. Ripplefix maps who still calls a changing API, opens migration PRs, and verifies after merge that every call site is gone.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/davidnitty/Mantior.git"
+    "url": "git+https://github.com/davidnitty/Ripplefix.git"
   },
-  "homepage": "https://github.com/davidnitty/Mantior#readme",
+  "homepage": "https://github.com/davidnitty/Ripplefix#readme",
   "bugs": {
-    "url": "https://github.com/davidnitty/Mantior/issues"
+    "url": "https://github.com/davidnitty/Ripplefix/issues"
   },
   "keywords": [
     "api",
@@ -23,6 +23,7 @@
   ],
   "main": "./dist/index.js",
   "bin": {
+    "ripplefix": "dist/index.js",
     "mantior": "dist/index.js"
   },
   "files": [

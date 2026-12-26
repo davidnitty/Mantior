@@ -1,7 +1,7 @@
 import type { BreakingChange } from '../diff/engine';
 import type { ConfidenceScore } from '../fixer/confidence';
 import { logger } from '../logger';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 // ──────────────────────────────────────────────
 // TYPES
@@ -73,10 +73,10 @@ const SETTINGS_KEY = 'autonomy_level';
 
 export class AutonomyManager {
   private readonly config: AutonomyConfig;
-  private readonly db: MantiorDatabase;
+  private readonly db: RipplefixDatabase;
   private userLevel: AutonomyLevel;
 
-  constructor(userLevel?: AutonomyLevel, db = MantiorDatabase.getInstance()) {
+  constructor(userLevel?: AutonomyLevel, db = RipplefixDatabase.getInstance()) {
     this.config = { ...DEFAULT_CONFIG };
     this.db = db;
     this.userLevel = userLevel ?? this.loadPersistedLevel();

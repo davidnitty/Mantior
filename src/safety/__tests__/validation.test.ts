@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { z } from 'zod';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { SafetyAuditLogger } from '../audit';
 import { InputValidator } from '../validation';
 
@@ -14,17 +14,17 @@ describe('InputValidator', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-validate-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-validate-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const validator = (): InputValidator =>
-    new InputValidator(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new InputValidator(new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath)));
 
   it('reports unknown schemas', () => {
     const result = validator().validate('no-such-schema', {});

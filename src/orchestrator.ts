@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 
 import { AuditLogger } from './audit/logger';
 import { AutonomyLevel, AutonomyManager } from './autonomy/levels';
-import { configHash, loadConfig, type MantiorConfig } from './config/loader';
+import { configHash, loadConfig, type RipplefixConfig } from './config/loader';
 import { costConfigFromEnv, CostController } from './cost-control';
 import { DiffEngine, type BreakingChange } from './diff/engine';
 import {
@@ -45,7 +45,7 @@ import { DEFAULT_RATE_LIMITS, RateLimiter } from './safety/rate-limit';
 import { TimeoutManager } from './safety/timeouts';
 import { ASTWalker, type CallSite } from './scanner/ast-walker';
 import { RepoCloner } from './scanner/repo-cloner';
-import { MantiorDatabase, type AutonomyLog } from './state/database';
+import { RipplefixDatabase, type AutonomyLog } from './state/database';
 import { DEFAULT_VALIDATION_STEPS } from './validation/defaults';
 import { ValidationRunner, type ValidationStepResult } from './validation/runner';
 import { MigrationService } from './verification/service';
@@ -56,7 +56,7 @@ import { MigrationService } from './verification/service';
  * approval manager (so approvals raised by a run reach the dashboard).
  */
 export interface OrchestratorDependencies {
-  db?: MantiorDatabase;
+  db?: RipplefixDatabase;
   autonomy?: AutonomyManager;
   approvals?: ApprovalManager;
   /** Least-privilege checks for the decision layer. */
@@ -129,7 +129,7 @@ interface ConsumerOutcome {
 }
 
 /** Identity of the API a run migrates consumers to. */
-function specIdentity(config: MantiorConfig): string {
+function specIdentity(config: RipplefixConfig): string {
   return typeof config.api.spec === 'string' ? config.api.spec : 'inline-spec';
 }
 
@@ -203,7 +203,7 @@ interface ConsumerFix {
 
 /** Everything the workflow steps share while a run is in flight. */
 interface RunState {
-  config: MantiorConfig;
+  config: RipplefixConfig;
   /** Run-scoped id, used as the reference for the dry-run audit trail. */
   runId: string;
   /** True when the run simulates instead of delivering. */
@@ -257,7 +257,7 @@ export class Orchestrator {
   private readonly autonomyManager: AutonomyManager;
   private readonly confidenceCalculator = new ConfidenceCalculator();
   private readonly notifier: Notifier;
-  private readonly db: MantiorDatabase;
+  private readonly db: RipplefixDatabase;
   private readonly approvals: ApprovalManager;
   private readonly permissions: PermissionManager;
   private readonly idempotency: IdempotencyManager;
@@ -269,7 +269,7 @@ export class Orchestrator {
 
   constructor(slackWebhook?: string, deps: OrchestratorDependencies = {}) {
     this.notifier = new Notifier(slackWebhook);
-    this.db = deps.db ?? MantiorDatabase.getInstance();
+    this.db = deps.db ?? RipplefixDatabase.getInstance();
     this.autonomyManager = deps.autonomy ?? new AutonomyManager(undefined, this.db);
     this.approvals = deps.approvals ?? approvalManager;
     this.permissions = deps.permissions ?? permissionManager;
@@ -293,7 +293,7 @@ export class Orchestrator {
     const started = Date.now();
     scansTotal.inc();
 
-    let config: MantiorConfig;
+    let config: RipplefixConfig;
     try {
       config = loadConfig(configPath);
     } catch (error) {
@@ -389,7 +389,7 @@ export class Orchestrator {
       canOpenPrs,
       fixEnabled,
       userLevel,
-      initiator: options.initiator ?? 'mantior',
+      initiator: options.initiator ?? 'ripplefix',
       environment: options.environment ?? 'development',
       dryRun: options.dryRun ?? false,
     };
@@ -471,7 +471,7 @@ export class Orchestrator {
     };
 
     await this.notifier.notify({
-      text: `🛡️ Mantior scan finished: ${state.changes.length} change(s), ${prsOpened} PR(s), ${errorsCount} error(s)`,
+      text: `🛡️ Ripplefix scan finished: ${state.changes.length} change(s), ${prsOpened} PR(s), ${errorsCount} error(s)`,
       fields: {
         status,
         changes: String(state.changes.length),
@@ -566,7 +566,7 @@ export class Orchestrator {
   }
 
   /**
-   * The manual steps of the breaking-change runbook — the work Mantior
+   * The manual steps of the breaking-change runbook — the work Ripplefix
    * cannot do on its own.
    */
   private async runbookChecklist(changes: number, api: string): Promise<string[]> {
@@ -1006,7 +1006,7 @@ export class Orchestrator {
         }
 
         // Anything the gate held back is named explicitly in the PR body —
-        // Mantior never drops a breaking change silently.
+        // Ripplefix never drops a breaking change silently.
         const manualReview = state.decisions
           .filter(decision => !decision.openPR)
           .map(decision => ({ change: decision.change, reason: decision.reason }));
@@ -1141,13 +1141,13 @@ export class Orchestrator {
 
   /**
    * Run the consumer's validation pipeline (install → type-check → test →
-   * build) inside the Warden sandbox. Steps come from mantior.yaml
+   * build) inside the Warden sandbox. Steps come from ripplefix.yaml
    * `validation.steps`, falling back to sensible defaults; an empty/disabled
    * config or a sandbox crash never blocks the PR.
    */
   private async runValidation(
     repoDir: string,
-    config: MantiorConfig,
+    config: RipplefixConfig,
   ): Promise<ValidationStepResult[]> {
     const vcfg = config.validation;
     if (vcfg && !vcfg.enabled) {
@@ -1193,7 +1193,7 @@ export class Orchestrator {
    *
    * Every input is measured - the repositories and call sites the scanner
    * found, the changes the gate delivered, the work left for a human and the
-   * fixer's confidence. Inputs Mantior does not have are listed as "not
+   * fixer's confidence. Inputs Ripplefix does not have are listed as "not
    * factored" instead of counting as zero.
    */
   private buildExecutiveSummary(state: RunState): ExecutiveSummary {
@@ -1313,7 +1313,7 @@ export class Orchestrator {
             repo: consumer.repo,
             pr_url: consumer.prUrl ?? '',
             pr_number: consumer.prNumber,
-            branch: consumer.branch ?? `mantior/auto-fix-${Date.now()}`,
+            branch: consumer.branch ?? `ripplefix/auto-fix-${Date.now()}`,
             status: 'open',
             created_at: run.timestamp,
             changes: '[]',

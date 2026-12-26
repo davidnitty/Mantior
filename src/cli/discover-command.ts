@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import * as readline from 'node:readline';
 
 import chalk from 'chalk';
 
 import { loadConfig } from '../config/loader';
+import { resolveConfigPath } from '../config/paths';
 import { DiffEngine, type BreakingChange } from '../diff/engine';
 import {
   mergeDiscoveredConsumers,
@@ -96,7 +96,7 @@ function formatDiscoverReport(
 ): string {
   const lines: string[] = [];
   lines.push(
-    chalk.blue('\n🔎 Mantior Discover - organization ' + report.org + ' on ' + report.platform),
+    chalk.blue('\n🔎 Ripplefix Discover - organization ' + report.org + ' on ' + report.platform),
   );
   lines.push(
     chalk.gray(
@@ -175,7 +175,7 @@ function formatDiscoverReport(
               ' · ' +
               String(repo.callSites.length) +
               ' call site(s)' +
-              (repo.configured ? ' · already in mantior.yaml' : ''),
+              (repo.configured ? ' · already in ripplefix.yaml' : ''),
           ),
       );
       for (const site of repo.callSites.slice(0, 10)) {
@@ -260,14 +260,14 @@ function formatDiscoverReport(
 }
 
 /**
- * mantior discover --org <org>
+ * ripplefix discover --org <org>
  *
  * Lists the organization's repositories through the REST repositories API,
  * scans candidates with the existing call-site scanner - in the language a
  * recognized root manifest names, or with the regex fallback (language
  * "unknown", low confidence) when no root manifest is recognized - prints the
  * blast-radius report and offers to add the discovered consumers to
- * mantior.yaml. Read-only unless --write (or a confirmed prompt) rewrites the
+ * ripplefix.yaml. Read-only unless --write (or a confirmed prompt) rewrites the
  * config file.
  */
 export async function discoverCommand(
@@ -294,7 +294,7 @@ export async function discoverCommand(
     );
   }
   const isJson = options.json === true;
-  const configPath = resolve(options.config || process.env.MANTIOR_CONFIG || 'mantior.yaml');
+  const configPath = resolveConfigPath(options.config);
   let config: ReturnType<typeof loadConfig>;
   try {
     config = loadConfig(configPath);
@@ -380,7 +380,7 @@ export async function discoverCommand(
     if (consumersToAdd.length === 0) {
       writeResult = { performed: false, path: configPath, added: 0, existing: 0 };
       if (!isJson) {
-        log(chalk.gray('  No new consumers to add; mantior.yaml is unchanged.'));
+        log(chalk.gray('  No new consumers to add; ripplefix.yaml is unchanged.'));
       }
     } else {
       const merged = mergeOrThrow(readFileSync(configPath, 'utf8'), consumersToAdd);
@@ -411,7 +411,7 @@ export async function discoverCommand(
         );
         log(
           chalk.gray(
-            '     mantior.yaml was rewritten from its parsed YAML; comments are not preserved.',
+            '     ripplefix.yaml was rewritten from its parsed YAML; comments are not preserved.',
           ),
         );
       }
@@ -419,11 +419,11 @@ export async function discoverCommand(
   } else if (!isJson && consumersToAdd.length > 0) {
     log(
       chalk.gray(
-        '  Run mantior discover --org ' +
+        '  Run ripplefix discover --org ' +
           org +
           ' --write to add the ' +
           String(consumersToAdd.length) +
-          ' discovered consumer(s) to mantior.yaml.',
+          ' discovered consumer(s) to ripplefix.yaml.',
       ),
     );
   }

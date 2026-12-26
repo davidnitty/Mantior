@@ -5,24 +5,24 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 import Database from 'better-sqlite3';
 
-import { MantiorDatabase } from '../database';
+import { RipplefixDatabase } from '../database';
 
-describe('MantiorDatabase', () => {
+describe('RipplefixDatabase', () => {
   let testDir: string;
   let dbPath: string;
 
   beforeAll(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-db-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-db-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterAll(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   it('inserts and reads scan records', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const scanId = db.insertScan({
       timestamp: '2026-01-01T00:00:00.000Z',
       duration: 1.25,
@@ -55,7 +55,7 @@ describe('MantiorDatabase', () => {
   });
 
   it('computes the status summary across runs', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     db.insertScan({
       timestamp: '2026-01-02T00:00:00.000Z',
       duration: 0.5,
@@ -74,14 +74,14 @@ describe('MantiorDatabase', () => {
   });
 
   it('returns recent activity merged across kinds', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const activity = db.getRecentActivity(10);
     expect(activity.length).toBeGreaterThan(0);
     expect(['scan', 'pr', 'error']).toContain(activity[0]?.kind);
   });
 
   it('stores and reads autonomy decisions', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const scanId = db.insertScan({
       timestamp: '2026-01-03T00:00:00.000Z',
       duration: 0.1,
@@ -110,7 +110,7 @@ describe('MantiorDatabase', () => {
   });
 
   it('persists key/value settings', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     expect(db.getSetting('autonomy_level')).toBeUndefined();
 
     db.setSetting('autonomy_level', '5');
@@ -121,7 +121,7 @@ describe('MantiorDatabase', () => {
   });
 
   it('records a migration once per pull request with its call-site fingerprints', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const migration = {
       repo: 'https://github.com/acme/store',
       repo_slug: 'acme/store',
@@ -130,7 +130,7 @@ describe('MantiorDatabase', () => {
       protocol: 'rest' as const,
       pr_number: 12,
       pr_url: 'https://github.com/acme/store/pull/12',
-      branch: 'mantior/fix',
+      branch: 'ripplefix/fix',
       base_branch: 'main',
       changes: '[]',
       estimated_hours: 4,
@@ -208,14 +208,14 @@ describe('MantiorDatabase', () => {
   });
 
   it('aggregates the migration funnel by state and currency', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const base = {
       repo: 'https://github.com/acme/funnel',
       repo_slug: 'acme/funnel',
       platform: 'github' as const,
       language: 'typescript',
       protocol: 'rest' as const,
-      branch: 'mantior/fix',
+      branch: 'ripplefix/fix',
       base_branch: 'main',
       changes: '[]',
       currency: 'EUR',
@@ -264,7 +264,7 @@ describe('MantiorDatabase', () => {
   });
 
   it('upgrades a pre-1.5.1 database with observation health columns and backfills the clock', () => {
-    const warmDir = mkdtempSync(join(tmpdir(), 'mantior-warm-'));
+    const warmDir = mkdtempSync(join(tmpdir(), 'ripplefix-warm-'));
     const warmPath = join(warmDir, 'warm.db');
     try {
       const raw = new Database(warmPath);
@@ -290,7 +290,7 @@ describe('MantiorDatabase', () => {
         'acme/warm',
         3,
         'https://github.com/acme/warm/pull/3',
-        'mantior/fix',
+        'ripplefix/fix',
         'main',
         '[]',
         'verified',
@@ -303,7 +303,7 @@ describe('MantiorDatabase', () => {
         'acme/warm',
         4,
         'https://github.com/acme/warm/pull/4',
-        'mantior/fix',
+        'ripplefix/fix',
         'main',
         '[]',
         'proposed',
@@ -313,7 +313,7 @@ describe('MantiorDatabase', () => {
       );
       raw.close();
 
-      const warm = MantiorDatabase.getInstance(warmPath);
+      const warm = RipplefixDatabase.getInstance(warmPath);
       try {
         const verified = warm.getMigrationByPr('acme/warm', 3);
         expect(verified?.observation_health).toBe('fresh');

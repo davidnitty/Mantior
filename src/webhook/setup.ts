@@ -12,12 +12,12 @@ export interface WebhookConfig {
 
 const DEFAULT_EVENTS = ['push', 'pull_request', 'check_suite'];
 
-/** Create (or update) a signed GitHub repo webhook pointing at Mantior's server. */
+/** Create (or update) a signed GitHub repo webhook pointing at Ripplefix's server. */
 export async function setupGitHubWebhook(
   config: WebhookConfig,
   githubToken: string,
 ): Promise<void> {
-  const octokit = new Octokit({ auth: githubToken, userAgent: 'Mantior/1.0' });
+  const octokit = new Octokit({ auth: githubToken, userAgent: 'Ripplefix/1.0' });
   const events = config.events ?? DEFAULT_EVENTS;
 
   try {

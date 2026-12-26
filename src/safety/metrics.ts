@@ -1,7 +1,7 @@
 import client from 'prom-client';
 
 import { logger } from '../logger';
-import { register as mantiorRegister } from '../metrics';
+import { register as ripplefixRegister } from '../metrics';
 
 export interface ProductMetrics {
   // Incident Metrics
@@ -129,19 +129,19 @@ export class MetricsCollector {
 
   /**
    * Publish a metric to the shared Prometheus registry (creates/reuses a
-   * gauge named `mantior_<name>`).
+   * gauge named `ripplefix_<name>`).
    */
   recordMetric(name: string, value: number, labels?: Record<string, string>): void {
-    const fullName = `mantior_${name}`;
+    const fullName = `ripplefix_${name}`;
     const labelKeys = Object.keys(labels ?? {});
-    let gauge = mantiorRegister.getSingleMetric(fullName) as unknown as
+    let gauge = ripplefixRegister.getSingleMetric(fullName) as unknown as
       client.Gauge<string> | undefined;
     if (!gauge) {
       gauge = new client.Gauge({
         name: fullName,
-        help: `Mantior metric: ${name}`,
+        help: `Ripplefix metric: ${name}`,
         labelNames: labelKeys,
-        registers: [mantiorRegister],
+        registers: [ripplefixRegister],
       });
     }
     if (labels && labelKeys.length > 0) {

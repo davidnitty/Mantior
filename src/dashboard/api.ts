@@ -7,7 +7,7 @@ import { workflowEngine } from '../orchestration/workflow';
 import { PolicyEngine } from '../policy/engine';
 import { approvalManager } from '../safety/approvals';
 import { DEFAULT_RATE_LIMITS, RateLimiter } from '../safety/rate-limit';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 const router = express.Router();
 
@@ -251,7 +251,7 @@ router.post('/approvals/:id/reject', (req, res) => {
 router.get('/autonomy', (req, res) => {
   try {
     const limit = queryInt(req.query.limit, 50);
-    res.json(MantiorDatabase.getInstance().getRecentAutonomyLogs(limit));
+    res.json(RipplefixDatabase.getInstance().getRecentAutonomyLogs(limit));
   } catch (error) {
     res.status(500).json({ error: errorMessage(error) });
   }

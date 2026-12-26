@@ -1,11 +1,10 @@
 import { loadConfig } from '../config/loader';
+import { resolveConfigPath } from '../config/paths';
 import { logger } from '../logger';
 import type { PlatformCredentialSources } from '../platforms/registry';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 import { MigrationService } from './service';
-
-const CONFIG_PATH = process.env.MANTIOR_CONFIG ?? 'mantior.yaml';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -14,7 +13,7 @@ function errorMessage(error: unknown): string {
 /** Platform credentials from the config; a missing or invalid config is not fatal. */
 function loadSecurity(): PlatformCredentialSources {
   try {
-    return loadConfig(CONFIG_PATH).security;
+    return loadConfig(resolveConfigPath()).security;
   } catch (error) {
     logger.warn(
       { error: errorMessage(error) },
@@ -34,7 +33,7 @@ export async function triggerMergedVerification(
   mergeSha?: string,
 ): Promise<void> {
   try {
-    const db = MantiorDatabase.getInstance();
+    const db = RipplefixDatabase.getInstance();
     if (db.getMigrationByPr(repoSlug, prNumber) === undefined) {
       logger.debug(
         { repo: repoSlug, prNumber },
@@ -68,7 +67,7 @@ export async function triggerMergedVerification(
 /** Mark a tracked migration abandoned when its pull request is closed without merging. */
 export async function triggerAbandonedMigration(repoSlug: string, prNumber: number): Promise<void> {
   try {
-    const db = MantiorDatabase.getInstance();
+    const db = RipplefixDatabase.getInstance();
     if (db.getMigrationByPr(repoSlug, prNumber) === undefined) {
       return;
     }

@@ -4,25 +4,25 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 
-import { CostController } from '../../cost-control';
-import { MantiorDatabase } from '../../state/database';
+import { CostController, costConfigFromEnv } from '../../cost-control';
+import { RipplefixDatabase } from '../../state/database';
 
 describe('CostController', () => {
   let testDir: string;
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-cost-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-cost-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const fresh = (config: Partial<CostControllerConfig> = {}): CostController =>
-    new CostController(config, MantiorDatabase.getInstance(dbPath));
+    new CostController(config, RipplefixDatabase.getInstance(dbPath));
 
   it('allows calls under the caps', () => {
     const controller = fresh({ maxCostPerDay: 10, maxCostPerMonth: 50, maxCostPerScan: 5 });
@@ -72,6 +72,18 @@ describe('CostController', () => {
 
     controller.beginScan();
     expect(controller.canProceed().allowed).toBe(true);
+  });
+
+  it('reads cost caps from RIPPLEFIX_* and falls back to legacy MANTIOR_* env names', () => {
+    expect(costConfigFromEnv({ RIPPLEFIX_MAX_COST_PER_DAY: '42' }).maxCostPerDay).toBe(42);
+    expect(
+      costConfigFromEnv({ MANTIOR_MAX_COST_PER_DAY: '7', MANTIOR_COST_ALERT_THRESHOLD: '0.5' }),
+    ).toMatchObject({ maxCostPerDay: 7, alertThreshold: 0.5 });
+    // A new-name value wins over a legacy one.
+    expect(
+      costConfigFromEnv({ RIPPLEFIX_MAX_COST_PER_DAY: '9', MANTIOR_MAX_COST_PER_DAY: '7' })
+        .maxCostPerDay,
+    ).toBe(9);
   });
 });
 

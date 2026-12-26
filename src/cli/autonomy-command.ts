@@ -5,7 +5,7 @@ import chalk from 'chalk';
 import Table from 'cli-table3';
 
 import { AutonomyLevel, AutonomyManager } from '../autonomy/levels';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 export interface AutonomyCommandOptions {
   list?: boolean;
@@ -53,7 +53,7 @@ export function autonomyCommand(options: AutonomyCommandOptions): void {
   }
 
   // No options → show the current level.
-  console.log(chalk.blue('\n🎯 MANTIOR AUTONOMY'));
+  console.log(chalk.blue('\n🎯 RIPPLEFIX AUTONOMY'));
   console.log(chalk.bold('Current Level:'));
   console.log(
     `  ${chalk.green(AutonomyLevel[manager.getCurrentLevel()])} (Level ${manager.getCurrentLevel()})`,
@@ -62,7 +62,7 @@ export function autonomyCommand(options: AutonomyCommandOptions): void {
 }
 
 function printConfig(manager: AutonomyManager): void {
-  console.log(chalk.blue('\n🎯 MANTIOR AUTONOMY'));
+  console.log(chalk.blue('\n🎯 RIPPLEFIX AUTONOMY'));
   console.log(chalk.bold('\nCurrent Autonomy Level:'));
   console.log(
     `  ${chalk.green(AutonomyLevel[manager.getCurrentLevel()])} (Level ${manager.getCurrentLevel()})\n`,
@@ -98,7 +98,7 @@ function setLevel(manager: AutonomyManager, raw: string): void {
 }
 
 function exportReport(manager: AutonomyManager, filePath: string): void {
-  const db = MantiorDatabase.getInstance();
+  const db = RipplefixDatabase.getInstance();
   const report = {
     exportedAt: new Date().toISOString(),
     currentLevel: manager.getCurrentLevel(),
@@ -112,7 +112,7 @@ function exportReport(manager: AutonomyManager, filePath: string): void {
 }
 
 function printLogs(tail: number): void {
-  const db = MantiorDatabase.getInstance();
+  const db = RipplefixDatabase.getInstance();
   const logs = db.getRecentAutonomyLogs(tail);
   const table = new Table({
     head: ['Time', 'Change', 'Level', 'Action', 'Conf', 'Approval'],

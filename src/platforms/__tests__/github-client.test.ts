@@ -63,11 +63,11 @@ function pullPayload(overrides: Record<string, unknown> = {}): Record<string, un
     merge_commit_sha: 'merge-sha',
     head: {
       sha: 'head-sha',
-      ref: 'mantior/auto-fix',
+      ref: 'ripplefix/auto-fix',
       repo: { name: 'web', owner: { login: 'acme' } },
     },
     base: { ref: 'main' },
-    title: '[Mantior] Auto-fix',
+    title: '[Ripplefix] Auto-fix',
     created_at: '2026-01-01T00:00:00Z',
     ...overrides,
   };
@@ -91,7 +91,7 @@ describe('githubApiBaseUrl', () => {
 
 describe('GitHubClient', () => {
   beforeEach(() => {
-    mockGetAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
+    mockGetAuthenticated.mockResolvedValue({ data: { login: 'ripplefix-bot' } });
     mockPermissionLevel.mockResolvedValue({ data: { permission: 'write' } });
     mockCreateFork.mockResolvedValue({});
     mockListForks.mockResolvedValue({ data: [] });
@@ -113,7 +113,7 @@ describe('GitHubClient', () => {
   it('reads the authenticated user', async () => {
     const client = new GitHubClient({ token: 'token' });
 
-    expect(await client.getAuthenticatedUser()).toBe('mantior-bot');
+    expect(await client.getAuthenticatedUser()).toBe('ripplefix-bot');
   });
 
   it('knows when it may push directly', async () => {
@@ -190,15 +190,15 @@ describe('GitHubClient', () => {
     mockPermissionLevel.mockResolvedValue({ data: { permission: 'read' } });
     const client = new GitHubClient({ token: 'token' });
 
-    expect(await client.ensureFork(ref)).toBe('mantior-bot');
+    expect(await client.ensureFork(ref)).toBe('ripplefix-bot');
     expect(mockCreateFork).toHaveBeenCalled();
   });
 
   it('reuses a fork that already exists', async () => {
-    mockListForks.mockResolvedValue({ data: [{ owner: { login: 'mantior-bot' } }] });
+    mockListForks.mockResolvedValue({ data: [{ owner: { login: 'ripplefix-bot' } }] });
     const client = new GitHubClient({ token: 'token' });
 
-    expect(await client.ensureFork(ref)).toBe('mantior-bot');
+    expect(await client.ensureFork(ref)).toBe('ripplefix-bot');
     expect(mockCreateFork).not.toHaveBeenCalled();
   });
 
@@ -224,11 +224,11 @@ describe('GitHubClient', () => {
 
     const opened = await client.openPullRequest({
       ref,
-      headBranch: 'mantior/auto-fix',
+      headBranch: 'ripplefix/auto-fix',
       baseBranch: 'main',
       title: 'title',
       body: 'body',
-      labels: ['mantior'],
+      labels: ['ripplefix'],
       reviewers: ['alice'],
     });
 
@@ -236,13 +236,13 @@ describe('GitHubClient', () => {
       expect.objectContaining({
         owner: 'acme',
         repo: 'web',
-        head: 'acme:mantior/auto-fix',
+        head: 'acme:ripplefix/auto-fix',
         base: 'main',
         title: 'title',
       }),
     );
     expect(mockAddLabels).toHaveBeenCalledWith(
-      expect.objectContaining({ issue_number: 42, labels: ['mantior'] }),
+      expect.objectContaining({ issue_number: 42, labels: ['ripplefix'] }),
     );
     expect(mockRequestReviewers).toHaveBeenCalledWith(
       expect.objectContaining({ pull_number: 42, reviewers: ['alice'] }),
@@ -253,7 +253,7 @@ describe('GitHubClient', () => {
   it('lists the open pull requests of a branch', async () => {
     const client = new GitHubClient({ token: 'token' });
 
-    const pulls = await client.listOpenPullRequests(ref, 'mantior/auto-fix');
+    const pulls = await client.listOpenPullRequests(ref, 'ripplefix/auto-fix');
 
     expect(mockPullsList).toHaveBeenCalledWith(
       expect.objectContaining({ owner: 'acme', repo: 'web', state: 'open' }),
@@ -300,26 +300,26 @@ describe('GitHubClient', () => {
     mockRequestReviewers.mockRejectedValue(new Error('no reviewers'));
     const client = new GitHubClient({ token: 'token' });
 
-    await expect(client.addLabels(ref, 42, ['mantior'])).resolves.toBeUndefined();
+    await expect(client.addLabels(ref, 42, ['ripplefix'])).resolves.toBeUndefined();
     await expect(client.requestReviewers(ref, 42, ['alice'])).resolves.toBeUndefined();
   });
 
   it('creates and deletes branches', async () => {
     const client = new GitHubClient({ token: 'token' });
 
-    await client.createBranch(ref, 'mantior/revert/pr-42', 'head-sha');
-    await client.deleteBranch(ref, 'mantior/revert/pr-42');
+    await client.createBranch(ref, 'ripplefix/revert/pr-42', 'head-sha');
+    await client.deleteBranch(ref, 'ripplefix/revert/pr-42');
 
     expect(mockCreateRef).toHaveBeenCalledWith({
       owner: 'acme',
       repo: 'web',
-      ref: 'refs/heads/mantior/revert/pr-42',
+      ref: 'refs/heads/ripplefix/revert/pr-42',
       sha: 'head-sha',
     });
     expect(mockDeleteRef).toHaveBeenCalledWith({
       owner: 'acme',
       repo: 'web',
-      ref: 'heads/mantior/revert/pr-42',
+      ref: 'heads/ripplefix/revert/pr-42',
     });
   });
 

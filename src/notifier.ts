@@ -16,7 +16,7 @@ export interface NotifyEnvelope {
 
 /**
  * Slack + console alerts. No-op (console only) when no webhook is configured,
- * so Mantior works out of the box in local/dev contexts.
+ * so Ripplefix works out of the box in local/dev contexts.
  */
 export class Notifier {
   constructor(private readonly slackWebhook?: string) {}

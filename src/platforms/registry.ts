@@ -130,7 +130,7 @@ function buildPlatformClient(ref: RepoRef, security: PlatformCredentialSources):
   }
 }
 
-/** The read-only client for mantior discover --org on one platform. */
+/** The read-only client for ripplefix discover --org on one platform. */
 export function createOrganizationDiscoveryClient(
   platform: PlatformKind,
   security: PlatformCredentialSources,
@@ -145,7 +145,7 @@ export function createOrganizationDiscoveryClient(
   const token = resolveToken('github', security);
   if (token === '') {
     throw new Error(
-      'No GitHub token configured for organization discovery. Set GITHUB_TOKEN or security.github_token in mantior.yaml.',
+      'No GitHub token configured for organization discovery. Set GITHUB_TOKEN or security.github_token in ripplefix.yaml.',
     );
   }
   return new GitHubClient({ token, baseUrl: security.github_base_url });

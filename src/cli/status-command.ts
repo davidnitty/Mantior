@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import Table from 'cli-table3';
 
 import { formatCost, formatHours } from '../economics/migration-tax';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 import { getVersion } from '../version';
 
 export interface StatusOptions {
@@ -10,7 +10,7 @@ export interface StatusOptions {
 }
 
 export function statusCommand(options: StatusOptions): void {
-  const db = MantiorDatabase.getInstance();
+  const db = RipplefixDatabase.getInstance();
   const summary = db.getStatusSummary();
   const funnel = db.getMigrationFunnel();
 
@@ -38,7 +38,7 @@ export function statusCommand(options: StatusOptions): void {
   table.push(['Consumers Monitored', String(summary.consumersMonitored)]);
   table.push(['Error Rate', `${summary.errorRate.toFixed(1)}%`]);
 
-  console.log(chalk.blue('\n🛡️  Mantior Status\n'));
+  console.log(chalk.blue('\n🛡️  Ripplefix Status\n'));
   console.log(table.toString());
   if (summary.latestScan) {
     console.log(

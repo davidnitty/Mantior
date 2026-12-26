@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import { AuditLogger } from '../../audit/logger';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { WorkflowEngine, type WorkflowContext } from '../workflow';
 
 describe('WorkflowEngine', () => {
@@ -13,17 +13,17 @@ describe('WorkflowEngine', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-workflow-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-workflow-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const engine = (): WorkflowEngine =>
-    new WorkflowEngine(new AuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new WorkflowEngine(new AuditLogger(RipplefixDatabase.getInstance(dbPath)));
 
   async function waitForStatus(
     instance: WorkflowEngine,

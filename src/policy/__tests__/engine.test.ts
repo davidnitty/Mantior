@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import { AuditLogger } from '../../audit/logger';
 import { AutonomyLevel, AutonomyManager } from '../../autonomy/levels';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { PolicyEngine, type PolicyContext } from '../engine';
 
 describe('PolicyEngine', () => {
@@ -14,12 +14,12 @@ describe('PolicyEngine', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-policy-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-policy-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
@@ -37,8 +37,8 @@ describe('PolicyEngine', () => {
 
   const engine = (level: AutonomyLevel): PolicyEngine =>
     new PolicyEngine(
-      new AuditLogger(MantiorDatabase.getInstance(dbPath)),
-      new AutonomyManager(level, MantiorDatabase.getInstance(dbPath)),
+      new AuditLogger(RipplefixDatabase.getInstance(dbPath)),
+      new AutonomyManager(level, RipplefixDatabase.getInstance(dbPath)),
     );
 
   it('flags critical changes for review', () => {

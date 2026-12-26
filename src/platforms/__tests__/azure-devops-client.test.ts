@@ -46,9 +46,9 @@ function pullRequestPayload(overrides: Record<string, unknown> = {}): Record<str
   return {
     pullRequestId: 7,
     status: 'active',
-    title: '[Mantior] Auto-fix',
+    title: '[Ripplefix] Auto-fix',
     creationDate: '2026-01-01T00:00:00Z',
-    sourceRefName: 'refs/heads/mantior/auto-fix',
+    sourceRefName: 'refs/heads/ripplefix/auto-fix',
     targetRefName: 'refs/heads/main',
     lastMergeSourceCommit: { commitId: 'head-sha' },
     ...overrides,
@@ -61,9 +61,9 @@ describe('AzureDevOpsClient', () => {
   });
 
   it('reads the authenticated user', async () => {
-    mockRequest.mockResolvedValue({ data: { uniqueName: 'mantior-bot@acme.com' } });
+    mockRequest.mockResolvedValue({ data: { uniqueName: 'ripplefix-bot@acme.com' } });
 
-    expect(await client().getAuthenticatedUser()).toBe('mantior-bot@acme.com');
+    expect(await client().getAuthenticatedUser()).toBe('ripplefix-bot@acme.com');
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         method: 'GET',
@@ -145,11 +145,11 @@ describe('AzureDevOpsClient', () => {
 
     const opened = await client().openPullRequest({
       ref,
-      headBranch: 'mantior/auto-fix',
+      headBranch: 'ripplefix/auto-fix',
       baseBranch: 'main',
       title: 'title',
       body: 'body',
-      labels: ['mantior'],
+      labels: ['ripplefix'],
       reviewers: ['alice'],
     });
 
@@ -157,7 +157,7 @@ describe('AzureDevOpsClient', () => {
       method: 'POST',
       url: 'https://dev.azure.com/acme/Payments/_apis/git/repositories/web/pullrequests?api-version=7.1',
       data: {
-        sourceRefName: 'refs/heads/mantior/auto-fix',
+        sourceRefName: 'refs/heads/ripplefix/auto-fix',
         targetRefName: 'refs/heads/main',
         title: 'title',
         description: 'body',
@@ -186,7 +186,7 @@ describe('AzureDevOpsClient', () => {
 
     await client().openPullRequest({
       ref,
-      headBranch: 'mantior/auto-fix',
+      headBranch: 'ripplefix/auto-fix',
       headOwner: 'Payments/web-fork',
       baseBranch: 'main',
       title: 'title',
@@ -206,7 +206,7 @@ describe('AzureDevOpsClient', () => {
   it('lists the open pull requests of a branch', async () => {
     mockRequest.mockResolvedValue({ data: { value: [pullRequestPayload()] } });
 
-    const pullRequests = await client().listOpenPullRequests(ref, 'mantior/auto-fix');
+    const pullRequests = await client().listOpenPullRequests(ref, 'ripplefix/auto-fix');
 
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -214,13 +214,13 @@ describe('AzureDevOpsClient', () => {
         params: {
           'searchCriteria.status': 'active',
           'api-version': '7.1',
-          'searchCriteria.sourceRefName': 'refs/heads/mantior/auto-fix',
+          'searchCriteria.sourceRefName': 'refs/heads/ripplefix/auto-fix',
         },
       }),
     );
     expect(pullRequests[0].state).toBe('open');
     expect(pullRequests[0].headSha).toBe('head-sha');
-    expect(pullRequests[0].headRef).toBe('mantior/auto-fix');
+    expect(pullRequests[0].headRef).toBe('ripplefix/auto-fix');
   });
 
   it('reads a merged pull request', async () => {
@@ -255,7 +255,7 @@ describe('AzureDevOpsClient', () => {
   });
 
   it('has no labels to add', async () => {
-    await expect(client().addLabels(ref, 7, ['mantior'])).resolves.toBeUndefined();
+    await expect(client().addLabels(ref, 7, ['ripplefix'])).resolves.toBeUndefined();
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
@@ -288,29 +288,29 @@ describe('AzureDevOpsClient', () => {
 
   it('creates and deletes branches', async () => {
     mockByUrl({
-      '/git/refs': { value: [{ name: 'refs/heads/mantior/revert/pr-7', objectId: 'sha-1' }] },
+      '/git/refs': { value: [{ name: 'refs/heads/ripplefix/revert/pr-7', objectId: 'sha-1' }] },
     });
 
-    await client().createBranch(ref, 'mantior/revert/pr-7', 'head-sha');
+    await client().createBranch(ref, 'ripplefix/revert/pr-7', 'head-sha');
     expect(mockRequest).toHaveBeenNthCalledWith(1, {
       method: 'POST',
       url: 'https://dev.azure.com/acme/Payments/_apis/git/repositories/web/refs?api-version=7.1',
       data: [
         {
-          name: 'refs/heads/mantior/revert/pr-7',
+          name: 'refs/heads/ripplefix/revert/pr-7',
           oldObjectId: '0000000000000000000000000000000000000000',
           newObjectId: 'head-sha',
         },
       ],
     });
 
-    await client().deleteBranch(ref, 'mantior/revert/pr-7');
+    await client().deleteBranch(ref, 'ripplefix/revert/pr-7');
     expect(mockRequest).toHaveBeenNthCalledWith(3, {
       method: 'PATCH',
       url: 'https://dev.azure.com/acme/Payments/_apis/git/repositories/web/refs?api-version=7.1',
       data: [
         {
-          name: 'refs/heads/mantior/revert/pr-7',
+          name: 'refs/heads/ripplefix/revert/pr-7',
           oldObjectId: 'sha-1',
           newObjectId: '0000000000000000000000000000000000000000',
         },

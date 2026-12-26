@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { SafetyAuditLogger } from '../audit';
 import { RollbackManager } from '../rollback';
 
@@ -13,17 +13,17 @@ describe('RollbackManager', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-rollback-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-rollback-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const manager = (): RollbackManager =>
-    new RollbackManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new RollbackManager(new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath)));
 
   it('creates, lists and looks up plans', () => {
     const m = manager();

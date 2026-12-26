@@ -1,9 +1,9 @@
-name: Mantior API Scan
+name: Ripplefix API Scan
 
-# Self-check: Mantior scans its own fixture specs whenever they (or the
+# Self-check: Ripplefix scans its own fixture specs whenever they (or the
 # differs behind them) change, so a regression in the differ fails CI.
 #
-# This file doubles as the template to copy when you want Mantior to watch
+# This file doubles as the template to copy when you want Ripplefix to watch
 # your own API — point api.spec / api.reference_url at your specs and list
 # your consumer repositories.
 on:
@@ -39,7 +39,7 @@ jobs:
       - name: Scan the fixture specs (v1 -> v2)
         run: |
           set -euo pipefail
-          node dist/index.js scan --config ./mantior.selfcheck.yaml --json > scan.json
+          node dist/index.js scan --config ./ripplefix.selfcheck.yaml --json > scan.json
           node -e "
             const report = require('./scan.json');
             if (!report.changes.length) {

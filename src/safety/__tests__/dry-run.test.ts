@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { SafetyAuditLogger } from '../audit';
 import { DryRunManager } from '../dry-run';
 
@@ -13,17 +13,17 @@ describe('DryRunManager', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-dryrun-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-dryrun-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const manager = (): DryRunManager =>
-    new DryRunManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new DryRunManager(new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath)));
 
   const context = { workflowId: 'wf_test', initiator: 'test' };
 
@@ -82,7 +82,7 @@ describe('DryRunManager', () => {
   it('audits completed dry runs', async () => {
     await manager().simulate(async () => 1, 'audited op', context);
 
-    const hits = new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)).search({
+    const hits = new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath)).search({
       action: 'dry_run_completed',
     });
     expect(hits).toHaveLength(1);

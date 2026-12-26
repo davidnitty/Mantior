@@ -15,7 +15,7 @@ import { IdempotencyManager } from '../safety/idempotency';
 import { DEFAULT_RATE_LIMITS, RateLimiter } from '../safety/rate-limit';
 import { TimeoutManager } from '../safety/timeouts';
 import type { ASTWalker } from '../scanner/ast-walker';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 const CONSUMER_SOURCE = [
   'export async function createCharge(api: any) {',
@@ -85,7 +85,7 @@ describe('Orchestrator wired pipeline', () => {
   let specV2: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-orchestrator-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-orchestrator-'));
     dbPath = join(testDir, 'test.db');
     consumerRepo = join(testDir, 'consumer');
 
@@ -96,9 +96,9 @@ describe('Orchestrator wired pipeline', () => {
     git(consumerRepo, ['add', '-A']);
     git(consumerRepo, [
       '-c',
-      'user.email=test@mantior.dev',
+      'user.email=test@ripplefix.dev',
       '-c',
-      'user.name=Mantior Test',
+      'user.name=Ripplefix Test',
       'commit',
       '-m',
       'initial commit',
@@ -109,7 +109,7 @@ describe('Orchestrator wired pipeline', () => {
     writeFileSync(specV1, SPEC_V1);
     writeFileSync(specV2, SPEC_V2);
 
-    configPath = join(testDir, 'mantior.yaml');
+    configPath = join(testDir, 'ripplefix.yaml');
     writeFileSync(
       configPath,
       [
@@ -123,7 +123,7 @@ describe('Orchestrator wired pipeline', () => {
         '    language: "typescript"',
         'rules:',
         '  auto_pr: false',
-        '  pr_labels: ["mantior-test"]',
+        '  pr_labels: ["ripplefix-test"]',
         'validation:',
         '  enabled: false',
         '',
@@ -132,15 +132,15 @@ describe('Orchestrator wired pipeline', () => {
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   function buildOrchestrator(level: AutonomyLevel): {
     orchestrator: Orchestrator;
-    db: MantiorDatabase;
+    db: RipplefixDatabase;
   } {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const orchestrator = new Orchestrator(undefined, {
       db,
       autonomy: new AutonomyManager(level, db),
@@ -209,7 +209,7 @@ describe('Orchestrator wired pipeline', () => {
   });
 
   it('replays a fix instead of paying for it twice', async () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
     const orchestrator = new Orchestrator(undefined, {
       db,
@@ -228,7 +228,7 @@ describe('Orchestrator wired pipeline', () => {
   });
 
   it('fails a consumer whose scan hangs instead of hanging the run', async () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
     // A scanner that never resolves - the orchestrator's per-operation
     // timeout is what fails the consumer, not the scheduler.
@@ -259,7 +259,7 @@ describe('Orchestrator wired pipeline', () => {
   }, 10_000);
 
   it('does not open more pull requests than the rate limit allows', async () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
     const rateLimiter = new RateLimiter(new SafetyAuditLogger(db));
     // The budget for this repository is already spent.
@@ -271,7 +271,7 @@ describe('Orchestrator wired pipeline', () => {
       });
     }
 
-    const autoPrConfig = join(testDir, 'mantior-auto-pr.yaml');
+    const autoPrConfig = join(testDir, 'ripplefix-auto-pr.yaml');
     writeFileSync(
       autoPrConfig,
       [
@@ -285,7 +285,7 @@ describe('Orchestrator wired pipeline', () => {
         '    language: "typescript"',
         'rules:',
         '  auto_pr: true',
-        '  pr_labels: ["mantior-test"]',
+        '  pr_labels: ["ripplefix-test"]',
         'mappings:',
         '  - old_path: "response.amount"',
         '    new_path: "response.amount_cents"',

@@ -30,7 +30,7 @@ describe('health-server', () => {
 
     const metrics = await fetch(`http://127.0.0.1:${port}/metrics`);
     expect(metrics.status).toBe(200);
-    expect(await metrics.text()).toContain('mantior_scans_total');
+    expect(await metrics.text()).toContain('ripplefix_scans_total');
 
     const ping = await fetch(`http://127.0.0.1:${port}/webhook/ping`);
     expect(ping.status).toBe(200);

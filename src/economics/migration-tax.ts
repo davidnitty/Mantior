@@ -1,7 +1,7 @@
 /**
- * The executive layer of Mantior: what a migration is worth to the business.
+ * The executive layer of Ripplefix: what a migration is worth to the business.
  *
- * Two numbers, both computed from inputs Mantior actually observed:
+ * Two numbers, both computed from inputs Ripplefix actually observed:
  *
  *  - the **migration risk score** (0-100): how urgent this migration is for
  *    the API provider. It is built from blast radius (how many consumer
@@ -12,11 +12,11 @@
  *    provider does not spend migrating consumers by hand.
  *
  * The assumptions (hours per repository, hourly engineer cost, currency) are
- * configuration, not constants: the `economics` block of `mantior.yaml`.
+ * configuration, not constants: the `economics` block of `ripplefix.yaml`.
  *
  * Two honesty rules this module obeys:
  *
- *  1. only measured inputs are scored. Inputs Mantior does not have (runtime
+ *  1. only measured inputs are scored. Inputs Ripplefix does not have (runtime
  *     traffic, test coverage of the affected call sites) are listed as "not
  *     factored" instead of silently counting as zero;
  *  2. the saving is an estimate of time avoided *if the pull request is
@@ -33,7 +33,7 @@ export interface MigrationTaxAssumptions {
   currency: string;
 }
 
-/** The assumptions used when `mantior.yaml` does not override them. */
+/** The assumptions used when `ripplefix.yaml` does not override them. */
 export const DEFAULT_MIGRATION_TAX_ASSUMPTIONS: MigrationTaxAssumptions = {
   estimatedHoursPerFix: 4,
   engineerHourlyCost: 100,
@@ -116,7 +116,7 @@ export interface MigrationRiskScore {
   /** The factors, biggest contributor first. */
   factors: MigrationRiskFactor[];
   /**
-   * Inputs Mantior does not have. They are stated so a missing factor is
+   * Inputs Ripplefix does not have. They are stated so a missing factor is
    * never read as a measured zero.
    */
   notFactored: string[];
@@ -124,11 +124,11 @@ export interface MigrationRiskScore {
 
 /**
  * Inputs the score does not use yet. They belong on the list, not in the
- * arithmetic: Mantior has no runtime telemetry and does not measure the test
+ * arithmetic: Ripplefix has no runtime telemetry and does not measure the test
  * coverage of the call sites it finds.
  */
 const NOT_FACTORED: string[] = [
-  'runtime traffic (Mantior has no telemetry)',
+  'runtime traffic (Ripplefix has no telemetry)',
   'test coverage of the affected call sites',
   'deprecation deadline and release window',
 ];
@@ -224,7 +224,7 @@ export interface ExecutiveSummary {
   tax: MigrationTaxEstimate;
 }
 
-/** The `economics` block of `mantior.yaml`, as far as this module needs it. */
+/** The `economics` block of `ripplefix.yaml`, as far as this module needs it. */
 export interface EconomicsConfig {
   estimated_hours_per_fix?: number;
   engineer_hourly_cost?: number;

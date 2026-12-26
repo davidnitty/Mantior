@@ -23,9 +23,9 @@ function pullRequestPayload(overrides: Record<string, unknown> = {}): Record<str
   return {
     id: 42,
     state: 'OPEN',
-    title: '[Mantior] Auto-fix',
+    title: '[Ripplefix] Auto-fix',
     created_on: '2026-01-01T00:00:00Z',
-    source: { branch: { name: 'mantior/auto-fix' }, commit: { hash: 'head-sha' } },
+    source: { branch: { name: 'ripplefix/auto-fix' }, commit: { hash: 'head-sha' } },
     destination: { branch: { name: 'main' } },
     links: { html: { href: 'https://bitbucket.org/acme/web/pull-requests/42' } },
     ...overrides,
@@ -38,10 +38,10 @@ describe('BitbucketClient', () => {
   });
 
   it('reads the authenticated user', async () => {
-    mockRequest.mockResolvedValue({ data: { username: 'mantior-bot' } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    mockRequest.mockResolvedValue({ data: { username: 'ripplefix-bot' } });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
-    expect(await client.getAuthenticatedUser()).toBe('mantior-bot');
+    expect(await client.getAuthenticatedUser()).toBe('ripplefix-bot');
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({ method: 'GET', url: '/user' }),
     );
@@ -49,19 +49,19 @@ describe('BitbucketClient', () => {
 
   it('knows when it may push to the workspace', async () => {
     mockRequest.mockResolvedValue({ data: { permission: 'contributor' } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(await client.canPushDirectly(ref)).toBe(true);
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: '/workspaces/acme/members/mantior-bot',
+        url: '/workspaces/acme/members/ripplefix-bot',
       }),
     );
   });
 
   it('treats a read-only workspace role as no push access', async () => {
     mockRequest.mockResolvedValue({ data: { permission: 'member' } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(await client.canPushDirectly(ref)).toBe(false);
   });
@@ -73,7 +73,7 @@ describe('BitbucketClient', () => {
         response: { status: 404 },
       }),
     );
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(await client.canPushDirectly(ref)).toBe(false);
   });
@@ -82,7 +82,7 @@ describe('BitbucketClient', () => {
     mockRequest.mockRejectedValue(
       Object.assign(new Error('gateway'), { isAxiosError: true, response: { status: 503 } }),
     );
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     await expect(client.canPushDirectly(ref)).rejects.toThrow(
       'Could not verify push access to acme/web on Bitbucket: gateway (HTTP 503)',
@@ -90,33 +90,33 @@ describe('BitbucketClient', () => {
   });
 
   it('forks a repository it may not push to', async () => {
-    mockRequest.mockResolvedValue({ data: { owner: { username: 'mantior-bot' } } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    mockRequest.mockResolvedValue({ data: { owner: { username: 'ripplefix-bot' } } });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
-    expect(await client.ensureFork(ref)).toBe('mantior-bot');
+    expect(await client.ensureFork(ref)).toBe('ripplefix-bot');
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({ method: 'POST', url: '/repositories/acme/web/forks' }),
     );
   });
 
   it('builds the push URL of a repository', () => {
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(client.authenticatedRemoteUrl(ref, 'acme')).toBe(
-      'https://mantior-bot:token@bitbucket.org/acme/web.git',
+      'https://ripplefix-bot:token@bitbucket.org/acme/web.git',
     );
   });
 
   it('opens a pull request and asks for reviews', async () => {
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     const opened = await client.openPullRequest({
       ref,
-      headBranch: 'mantior/auto-fix',
+      headBranch: 'ripplefix/auto-fix',
       baseBranch: 'main',
       title: 'title',
       body: 'body',
-      labels: ['mantior'],
+      labels: ['ripplefix'],
       reviewers: ['alice'],
     });
 
@@ -126,7 +126,7 @@ describe('BitbucketClient', () => {
       data: {
         title: 'title',
         description: 'body',
-        source: { branch: { name: 'mantior/auto-fix' } },
+        source: { branch: { name: 'ripplefix/auto-fix' } },
         destination: { branch: { name: 'main' } },
         close_source_branch: false,
       },
@@ -145,9 +145,9 @@ describe('BitbucketClient', () => {
 
   it('lists the open pull requests of a branch', async () => {
     mockRequest.mockResolvedValue({ data: { values: [pullRequestPayload()] } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
-    const pullRequests = await client.listOpenPullRequests(ref, 'mantior/auto-fix');
+    const pullRequests = await client.listOpenPullRequests(ref, 'ripplefix/auto-fix');
 
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -155,7 +155,7 @@ describe('BitbucketClient', () => {
         params: {
           state: 'OPEN',
           pagelen: 50,
-          q: 'source.branch.name = "mantior/auto-fix"',
+          q: 'source.branch.name = "ripplefix/auto-fix"',
         },
       }),
     );
@@ -167,7 +167,7 @@ describe('BitbucketClient', () => {
     mockRequest.mockResolvedValue({
       data: pullRequestPayload({ state: 'MERGED', merge_commit: { hash: 'merge-sha' } }),
     });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     const pullRequest = await client.getPullRequest(ref, 42);
 
@@ -177,7 +177,7 @@ describe('BitbucketClient', () => {
   });
 
   it('closes a pull request by declining it', async () => {
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     await client.setPullRequestState(ref, 42, 'closed');
 
@@ -188,7 +188,7 @@ describe('BitbucketClient', () => {
   });
 
   it('says so when a pull request cannot be reopened', async () => {
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     await expect(client.setPullRequestState(ref, 42, 'open')).rejects.toThrow(
       'Bitbucket Cloud cannot reopen',
@@ -196,9 +196,9 @@ describe('BitbucketClient', () => {
   });
 
   it('has no labels to add', async () => {
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
-    await expect(client.addLabels(ref, 42, ['mantior'])).resolves.toBeUndefined();
+    await expect(client.addLabels(ref, 42, ['ripplefix'])).resolves.toBeUndefined();
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
@@ -209,25 +209,25 @@ describe('BitbucketClient', () => {
         response: { status: 400 },
       }),
     );
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     await expect(client.requestReviewers(ref, 42, ['alice'])).resolves.toBeUndefined();
   });
 
   it('creates and deletes branches', async () => {
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
-    await client.createBranch(ref, 'mantior/revert/pr-42', 'head-sha');
-    await client.deleteBranch(ref, 'mantior/revert/pr-42');
+    await client.createBranch(ref, 'ripplefix/revert/pr-42', 'head-sha');
+    await client.deleteBranch(ref, 'ripplefix/revert/pr-42');
 
     expect(mockRequest).toHaveBeenNthCalledWith(1, {
       method: 'POST',
       url: '/repositories/acme/web/refs',
-      data: { name: 'mantior/revert/pr-42', target: { hash: 'head-sha' } },
+      data: { name: 'ripplefix/revert/pr-42', target: { hash: 'head-sha' } },
     });
     expect(mockRequest).toHaveBeenNthCalledWith(2, {
       method: 'DELETE',
-      url: '/repositories/acme/web/refs/branches/mantior%2Frevert%2Fpr-42',
+      url: '/repositories/acme/web/refs/branches/ripplefix%2Frevert%2Fpr-42',
     });
   });
 
@@ -235,7 +235,7 @@ describe('BitbucketClient', () => {
     mockRequest
       .mockResolvedValueOnce({ data: pullRequestPayload() })
       .mockResolvedValueOnce({ data: { values: [{ state: 'SUCCESSFUL' }] } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(await client.waitForCI(ref, 42)).toBe('success');
   });
@@ -244,7 +244,7 @@ describe('BitbucketClient', () => {
     mockRequest
       .mockResolvedValueOnce({ data: pullRequestPayload() })
       .mockResolvedValueOnce({ data: { values: [{ state: 'FAILED' }] } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(await client.waitForCI(ref, 42)).toBe('failure');
   });
@@ -253,7 +253,7 @@ describe('BitbucketClient', () => {
     mockRequest
       .mockResolvedValueOnce({ data: pullRequestPayload() })
       .mockResolvedValueOnce({ data: { values: [] } });
-    const client = new BitbucketClient({ token: 'token', username: 'mantior-bot' });
+    const client = new BitbucketClient({ token: 'token', username: 'ripplefix-bot' });
 
     expect(await client.waitForCI(ref, 42)).toBe('unsupported');
   });

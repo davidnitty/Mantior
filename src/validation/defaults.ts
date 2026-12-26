@@ -1,7 +1,7 @@
 import type { ValidationStepConfig } from '../config/loader';
 
 /**
- * Sensible default validation pipeline, used when mantior.yaml has no
+ * Sensible default validation pipeline, used when ripplefix.yaml has no
  * `validation.steps`. Steps whose npm script the consumer doesn't define
  * (`type-check`, `build`) are skipped gracefully by the runner.
  */

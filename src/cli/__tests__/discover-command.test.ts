@@ -173,8 +173,8 @@ describe('discoverCommand', () => {
   }
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-discover-cli-'));
-    configPath = join(testDir, 'mantior.yaml');
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-discover-cli-'));
+    configPath = join(testDir, 'ripplefix.yaml');
     dirs = [];
     repoByDir = new Map();
     manifestByRepo = {
@@ -194,7 +194,7 @@ describe('discoverCommand', () => {
       if (url.includes('/acme/broken')) {
         throw new Error('fatal: repository not found');
       }
-      const dir = mkdtempSync(join(tmpdir(), 'mantior-discover-cli-clone-'));
+      const dir = mkdtempSync(join(tmpdir(), 'ripplefix-discover-cli-clone-'));
       dirs.push(dir);
       const match = /acme\/([^/]+)\.git$/.exec(url);
       const name = match?.[1] ?? 'unknown';
@@ -224,7 +224,7 @@ describe('discoverCommand', () => {
     }
   });
 
-  it('prints a JSON report and leaves mantior.yaml untouched', async () => {
+  it('prints a JSON report and leaves ripplefix.yaml untouched', async () => {
     const original = writeConfig(configYaml());
     listOrganizationRepositories.mockResolvedValue([
       repo({ name: 'web' }),
@@ -301,7 +301,7 @@ describe('discoverCommand', () => {
     const report = await discoverCommand({ org: 'acme', config: configPath }, baseDeps());
 
     const text = output();
-    expect(text).toContain('Mantior Discover - organization acme on github');
+    expect(text).toContain('Ripplefix Discover - organization acme on github');
     expect(text).toContain(
       'Repositories: 4 listed · 3 scanned · 3 with call sites · 0 clean · 1 unverifiable · 0 skipped',
     );
@@ -309,14 +309,14 @@ describe('discoverCommand', () => {
       'Call sites: 2 AST-confirmed · 1 regex fallback match(es) needing review',
     );
     expect(text).toContain('acme/web');
-    expect(text).toContain('already in mantior.yaml');
+    expect(text).toContain('already in ripplefix.yaml');
     expect(text).toContain('AST-confirmed');
     expect(text).toContain('regex fallback - review');
     expect(text).toContain('src/client.ts:12');
     expect(text).toContain('Unverifiable (1)');
     expect(text).toContain('acme/broken - clone failed: fatal: repository not found');
     expect(text).toContain('What this report cannot see:');
-    expect(text).toContain('--write to add the 2 discovered consumer(s) to mantior.yaml');
+    expect(text).toContain('--write to add the 2 discovered consumer(s) to ripplefix.yaml');
     expect(text).toContain('... Checking acme/web');
     expect(confirm).not.toHaveBeenCalled();
     expect(report.write).toBeNull();
@@ -366,7 +366,7 @@ describe('discoverCommand', () => {
     );
     expect(rerun.consumersToAdd).toEqual([]);
     expect(rerun.write).toEqual({ performed: false, path: configPath, added: 0, existing: 0 });
-    expect(output()).toContain('No new consumers to add; mantior.yaml is unchanged.');
+    expect(output()).toContain('No new consumers to add; ripplefix.yaml is unchanged.');
   });
 
   it('flags manifest-less repositories as low confidence and can write language unknown', async () => {
@@ -479,7 +479,7 @@ describe('discoverCommand', () => {
     expect(report.write).toBeNull();
     expect(readFileSync(configPath, 'utf8')).toBe(original);
     expect(output()).toContain(
-      'Run mantior discover --org acme --write to add the 1 discovered consumer(s) to mantior.yaml.',
+      'Run ripplefix discover --org acme --write to add the 1 discovered consumer(s) to ripplefix.yaml.',
     );
     expect(output()).not.toContain('Added ');
   });
@@ -524,7 +524,7 @@ describe('discoverCommand', () => {
     expect(parsed.consumersToAdd).toHaveLength(1);
     expect(report.write?.performed).toBe(true);
     expect(loadConfig(configPath).consumers).toHaveLength(2);
-    expect(raw).not.toContain('Mantior Discover');
+    expect(raw).not.toContain('Ripplefix Discover');
   });
 
   it('warns and skips listing when the diff has no searchable changes', async () => {
@@ -615,7 +615,7 @@ describe('discoverCommand', () => {
         await expect(
           discoverCommand({ org: 'acme', config: configPath }, baseDeps({ client: undefined })),
         ).rejects.toThrow(
-          'No GitHub token configured for organization discovery. Set GITHUB_TOKEN or security.github_token in mantior.yaml.',
+          'No GitHub token configured for organization discovery. Set GITHUB_TOKEN or security.github_token in ripplefix.yaml.',
         );
       } finally {
         if (githubToken !== undefined) {

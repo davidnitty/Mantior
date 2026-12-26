@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import { AuditLogger } from '../../audit/logger';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import {
   BaseConnector,
   type ConnectorConfig,
@@ -32,12 +32,12 @@ describe('BaseConnector retries', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-connector-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-connector-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
@@ -51,7 +51,7 @@ describe('BaseConnector retries', () => {
   it('succeeds once a retry succeeds', async () => {
     const connector = new TestConnector(
       config(3),
-      new AuditLogger(MantiorDatabase.getInstance(dbPath)),
+      new AuditLogger(RipplefixDatabase.getInstance(dbPath)),
     );
     let attempts = 0;
     const value = await connector.run(async () => {
@@ -66,7 +66,7 @@ describe('BaseConnector retries', () => {
   });
 
   it('throws after exhausting retries and audits the failure', async () => {
-    const audit = new AuditLogger(MantiorDatabase.getInstance(dbPath));
+    const audit = new AuditLogger(RipplefixDatabase.getInstance(dbPath));
     const connector = new TestConnector(config(2), audit);
     await expect(
       connector.run(async () => Promise.reject(new Error('always fails'))),

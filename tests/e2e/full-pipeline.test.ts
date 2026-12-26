@@ -11,10 +11,10 @@ import { Orchestrator } from '../../src/orchestrator';
  */
 describe.skip('E2E: Full Pipeline', () => {
   it('runs end-to-end from config to PR', async () => {
-    const testDir = join(tmpdir(), 'mantior-e2e');
+    const testDir = join(tmpdir(), 'ripplefix-e2e');
     mkdirSync(testDir, { recursive: true });
 
-    const configPath = join(testDir, 'mantior.yaml');
+    const configPath = join(testDir, 'ripplefix.yaml');
     const writeSpec = (name: string, content: string): string => {
       const path = join(testDir, name);
       writeFileSync(path, content);
@@ -37,14 +37,14 @@ describe.skip('E2E: Full Pipeline', () => {
         `  spec: ${v2}`,
         `  reference_url: ${v1}`,
         'consumers:',
-        '  - repo: "https://github.com/mantior-test/consumer-repo.git"',
+        '  - repo: "https://github.com/ripplefix-test/consumer-repo.git"',
         '    branch: "main"',
         '    language: "typescript"',
         'security:',
         '  github_token: ${GITHUB_TOKEN}',
         'rules:',
         '  auto_pr: true',
-        '  pr_labels: ["mantior-test"]',
+        '  pr_labels: ["ripplefix-test"]',
         '',
       ].join('\n'),
     );

@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { register as mantiorRegister } from '../../metrics';
+import { register as ripplefixRegister } from '../../metrics';
 import { MetricsCollector } from '../metrics';
 
 describe('MetricsCollector', () => {
@@ -38,7 +38,7 @@ describe('MetricsCollector', () => {
     const collector = new MetricsCollector();
 
     collector.recordMetric('safety_gauge_unlabeled', 42);
-    const unlabeled = mantiorRegister.getSingleMetric('mantior_safety_gauge_unlabeled') as
+    const unlabeled = ripplefixRegister.getSingleMetric('ripplefix_safety_gauge_unlabeled') as
       { get(): Promise<{ values: Array<{ value: number }> }> } | undefined;
     expect(unlabeled).toBeDefined();
     const unlabeledValue = await unlabeled?.get();
@@ -46,7 +46,7 @@ describe('MetricsCollector', () => {
 
     collector.recordMetric('safety_gauge_labeled', 7, { env: 'prod' });
     collector.recordMetric('safety_gauge_labeled', 8, { env: 'prod' });
-    const labeled = mantiorRegister.getSingleMetric('mantior_safety_gauge_labeled') as
+    const labeled = ripplefixRegister.getSingleMetric('ripplefix_safety_gauge_labeled') as
       | { get(): Promise<{ values: Array<{ labels: Record<string, string>; value: number }> }> }
       | undefined;
     expect(labeled).toBeDefined();

@@ -42,7 +42,7 @@ export class SpecRepository {
 
   /**
    * Load a spec from a local file, an http(s) URL, or an already-parsed
-   * document. A Mantior config may point the new spec at any of the three,
+   * document. A Ripplefix config may point the new spec at any of the three,
    * so the fixer needs the same flexibility the diff engine has.
    */
   async loadSpecSource(source: string | Record<string, unknown>): Promise<APISpec> {

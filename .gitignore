@@ -17,7 +17,7 @@ coverage/
 npm-debug.log*
 
 # Runtime state
-.mantior/
+.ripplefix/
 
 # Editor / OS
 .vscode/

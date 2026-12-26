@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 export interface LogsOptions {
   tail?: number;
@@ -10,7 +10,7 @@ export interface LogsOptions {
 const EVENT_ICONS = { scan: '🔍', pr: '🚀', error: '❌' } as const;
 
 export function logsCommand(options: LogsOptions): void {
-  const db = MantiorDatabase.getInstance();
+  const db = RipplefixDatabase.getInstance();
   const limit = options.tail ?? 50;
   const entries = db.getRecentActivity(limit);
 
@@ -27,6 +27,6 @@ export function logsCommand(options: LogsOptions): void {
     console.log(`${icon} ${color(entry.timestamp)}  ${entry.summary}`);
   }
   if (entries.length === 0) {
-    console.log(chalk.gray('  No activity yet. Run "mantior fix" to create a scan.'));
+    console.log(chalk.gray('  No activity yet. Run "ripplefix fix" to create a scan.'));
   }
 }

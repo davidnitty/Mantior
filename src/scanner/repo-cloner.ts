@@ -20,7 +20,7 @@ export class RepoCloner {
   private readonly git: SimpleGit = simpleGit({ maxConcurrentProcesses: 1 });
 
   async clone(repoUrl: string, branch?: string): Promise<string> {
-    const dir = await mkdtemp(join(tmpdir(), 'mantior-consumer-'));
+    const dir = await mkdtemp(join(tmpdir(), 'ripplefix-consumer-'));
     logger.info({ repoUrl: sanitizeRepoUrl(repoUrl), dir }, 'Cloning repository');
 
     const options: string[] = ['--depth', '1'];
@@ -46,7 +46,7 @@ export class RepoCloner {
    * verifying the wrong tree is worse than not verifying at all.
    */
   async cloneAt(repoUrl: string, sha: string): Promise<string> {
-    const dir = await mkdtemp(join(tmpdir(), 'mantior-verify-'));
+    const dir = await mkdtemp(join(tmpdir(), 'ripplefix-verify-'));
     logger.info({ repoUrl: sanitizeRepoUrl(repoUrl), sha, dir }, 'Cloning repository at commit');
     const git = simpleGit(dir);
     try {

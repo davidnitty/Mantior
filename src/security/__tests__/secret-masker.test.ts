@@ -9,9 +9,9 @@ describe('SecretMasker', () => {
 
     const masked = masker.mask(source);
     expect(masked).not.toContain('sk_live_');
-    expect(masked).toContain('__MANTIOR_SEC_1__');
+    expect(masked).toContain('__RIPPLEFIX_SEC_1__');
 
-    const restored = masker.unmask('const key = "__MANTIOR_SEC_1__";');
+    const restored = masker.unmask('const key = "__RIPPLEFIX_SEC_1__";');
     expect(restored).toContain('sk_live_1234567890abcdefghijklmnop');
   });
 
@@ -35,7 +35,7 @@ describe('SecretMasker', () => {
     const masked = masker.mask('password = "hunter2secret";');
 
     expect(masked).not.toContain('hunter2secret');
-    expect(masked).toContain('__MANTIOR_SEC_');
+    expect(masked).toContain('__RIPPLEFIX_SEC_');
   });
 
   it('masks PEM private keys (multi-line)', () => {
@@ -45,7 +45,7 @@ describe('SecretMasker', () => {
 
     const masked = masker.mask(pem);
     expect(masked).not.toContain('BEGIN PRIVATE KEY');
-    expect(masked).toContain('__MANTIOR_SEC_');
+    expect(masked).toContain('__RIPPLEFIX_SEC_');
     expect(masker.unmask(masked)).toBe(pem);
   });
 
@@ -56,8 +56,8 @@ describe('SecretMasker', () => {
 
     const masked = masker.mask(source);
     expect(masker.maskedCount).toBe(1);
-    expect(masked).toContain('__MANTIOR_SEC_1__');
-    expect(masked).not.toContain('__MANTIOR_SEC_2__');
+    expect(masked).toContain('__RIPPLEFIX_SEC_1__');
+    expect(masked).not.toContain('__RIPPLEFIX_SEC_2__');
   });
 
   it('leaves non-secret text untouched', () => {
@@ -73,7 +73,7 @@ describe('SecretMasker', () => {
 
     const audit = masker.getAuditLog();
     expect(audit).toHaveLength(1);
-    expect(audit[0]).toContain('__MANTIOR_SEC_1__');
+    expect(audit[0]).toContain('__RIPPLEFIX_SEC_1__');
     expect(audit[0]).not.toContain('sk_live_');
   });
 });

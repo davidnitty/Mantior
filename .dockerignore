@@ -49,4 +49,4 @@ Dockerfile.dev
 docker-compose.yml
 
 # Misc
-.mantior/
+.ripplefix/

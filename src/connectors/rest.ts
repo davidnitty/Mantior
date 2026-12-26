@@ -29,7 +29,7 @@ export class RESTConnector extends BaseConnector {
     super(config, audit);
     this.client = axios.create({
       timeout: config.timeout,
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mantior/1.0' },
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'Ripplefix/1.0' },
     });
   }
 

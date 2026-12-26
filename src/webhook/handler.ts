@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 import express from 'express';
 
+import { resolveConfigPath } from '../config/paths';
 import { logger } from '../logger';
 import { Orchestrator } from '../orchestrator';
 import {
@@ -13,7 +14,6 @@ import { getVersion } from '../version';
 import { webhookRateLimiter } from './rate-limit';
 
 const WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET ?? '';
-const CONFIG_PATH = process.env.MANTIOR_CONFIG ?? 'mantior.yaml';
 
 /**
  * Verify GitHub's X-Hub-Signature-256 (HMAC-SHA256) in constant time.
@@ -103,9 +103,9 @@ export function setupWebhookRoutes(app: express.Express): void {
   app.get('/webhook/ping', (_req, res) => {
     res.json({
       status: 'ok',
-      message: 'Mantior webhook endpoint is live',
+      message: 'Ripplefix webhook endpoint is live',
       version: getVersion(),
-      config: { hasSecret: WEBHOOK_SECRET !== '', configPath: CONFIG_PATH },
+      config: { hasSecret: WEBHOOK_SECRET !== '', configPath: resolveConfigPath() },
     });
   });
 }
@@ -239,7 +239,7 @@ function runBackgroundScan(repo: string): Promise<void> {
       void (async () => {
         try {
           const orchestrator = new Orchestrator(process.env.SLACK_WEBHOOK);
-          await orchestrator.run(CONFIG_PATH);
+          await orchestrator.run(resolveConfigPath());
           logger.info({ repo }, 'Scan triggered by webhook completed');
         } catch (error) {
           logger.error(

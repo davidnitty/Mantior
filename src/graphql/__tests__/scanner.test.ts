@@ -11,7 +11,7 @@ describe('GraphQLClientScanner', () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-gql-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-gql-'));
   });
 
   afterEach(() => {

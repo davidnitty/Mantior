@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { SafetyAuditLogger, type SafetyAction } from '../audit';
 import { RateLimiter } from '../rate-limit';
 
@@ -13,16 +13,17 @@ describe('SafetyAuditLogger', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-safety-audit-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-safety-audit-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
-  const audit = (): SafetyAuditLogger => new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath));
+  const audit = (): SafetyAuditLogger =>
+    new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath));
 
   it('records a safety event under the shared vocabulary', () => {
     audit().logAction({

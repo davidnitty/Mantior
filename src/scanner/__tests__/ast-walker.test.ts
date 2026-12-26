@@ -10,7 +10,7 @@ describe('ASTWalker', () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = join(tmpdir(), 'mantior-test');
+    testDir = join(tmpdir(), 'ripplefix-test');
     mkdirSync(testDir, { recursive: true });
   });
 

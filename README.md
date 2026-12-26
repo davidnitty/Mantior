@@ -1,12 +1,21 @@
-# 🛡️ Mantior
+# 🛡️ Ripplefix
 
-**See your API's blast radius before you ship.** Mantior maps who still calls your changing API, opens the migration PRs, and verifies them after merge. Ship breaking changes with **verified API migrations** — not just merged PRs.
+**See your API's blast radius before you ship.** Ripplefix maps who still calls your changing API, opens the migration PRs, and verifies them after merge. Ship breaking changes with **verified API migrations** — not just merged PRs.
 
-[![CI](https://github.com/davidnitty/Mantior/actions/workflows/ci.yml/badge.svg)](https://github.com/davidnitty/Mantior/actions/workflows/ci.yml)
+[![CI](https://github.com/davidnitty/Ripplefix/actions/workflows/ci.yml/badge.svg)](https://github.com/davidnitty/Ripplefix/actions/workflows/ci.yml)
+
+> **Renamed from Mantior.** Ripplefix is the new name for Mantior: package `ripplefix`,
+> CLI `ripplefix`, config `ripplefix.yaml`, state in `~/.ripplefix/ripplefix.db`, and
+> `RIPPLEFIX_*` environment variables. Existing installs keep working: `mantior.yaml`,
+> `MANTIOR_CONFIG` / `MANTIOR_*` and the `mantior` binary alias are still read with a
+> deprecation warning, and the first run copies `~/.mantior/mantior.db` to
+> `~/.ripplefix/ripplefix.db` (the old file is left in place). The repository is
+> `davidnitty/Ripplefix`, the Docker image `ghcr.io/davidnitty/ripplefix/ripplefix`, the
+> fixture organization `ripplefix-labs`, and the GitHub App `ripplefix-verify`.
 
 ## What It Does
 
-Mantior compares the **live spec** of your API (`reference_url`) against the **new spec** you're shipping (`spec`), detects the breaking changes, scans every **consumer repository**, applies **deterministic fixes** (with an LLM fallback for complex cases), and opens **production-ready PRs** — before your customers ever break.
+Ripplefix compares the **live spec** of your API (`reference_url`) against the **new spec** you're shipping (`spec`), detects the breaking changes, scans every **consumer repository**, applies **deterministic fixes** (with an LLM fallback for complex cases), and opens **production-ready PRs** — before your customers ever break.
 
 **Supported protocols** (set `api.protocol`):
 - `rest` (default) — OpenAPI v1→v2: endpoint/schema/property/type/enum diffs
@@ -16,56 +25,56 @@ Mantior compares the **live spec** of your API (`reference_url`) against the **n
 
 ```bash
 # 1. Install
-npm install -g mantior
+npm install -g ripplefix
 
 # 2. Scaffold config
-mantior init
+ripplefix init
 
 # 3. Set your token
 echo "GITHUB_TOKEN=ghp_xxx" > .env
 
 # 4. Preview the damage (read-only)
-mantior scan
+ripplefix scan
 
 # 5. Fix and open PRs
-mantior fix
+ripplefix fix
 
 # 6. After PRs merge, re-scan the merged commit and update the tracking Issues
-mantior verify
+ripplefix verify
 
 # 7. Monitor (scan stats + the migration funnel)
-mantior status
+ripplefix status
 ```
 
 Or with Docker:
 
 ```bash
 docker run --rm \
-  -v $(pwd)/mantior.yaml:/app/mantior.yaml \
+  -v $(pwd)/ripplefix.yaml:/app/ripplefix.yaml \
   -v $(pwd)/specs:/app/specs \
   -e GITHUB_TOKEN=$GITHUB_TOKEN \
-  ghcr.io/davidnitty/mantior/mantior:latest scan
+  ghcr.io/davidnitty/ripplefix/ripplefix:latest scan
 ```
 
 ## Commands
 
 | Command | Purpose |
 | :--- | :--- |
-| `mantior init` | Generate a sample `mantior.yaml` |
-| `mantior validate` | Validate your config |
-| `mantior scan` | Find breaking changes (read-only) |
-| `mantior discover --org <org>` | List an organization's repos, scan them for call sites (manifest-named language, or regex fallback with low confidence for manifest-less repos), and optionally add discovered consumers (`--json`, `--write`) |
-| `mantior fix` | Fix + open PRs (`--dry-run`, `--no-pr`, `--json`) |
-| `mantior verify` | Re-scan after merge: HEAD re-check and tracking-Issue update (`--repo`, `--pr`, `--sha`, `--json`) |
-| `mantior status` | Historical metrics from SQLite + the migration funnel |
-| `mantior logs` | Recent activity (`--tail N`, `--json`) |
-| `mantior autonomy` | Set/view autonomy level 1–5 + decision audit (`--list`, `--set`, `--logs`, `--export`) |
-| `mantior rollback` | Undo the PRs Mantior opened (`--dry-run`, `--scan`, `--pr`, `--repo`) |
-| `mantior server` | Daemon: `/health`, `/metrics`, `/webhook` |
+| `ripplefix init` | Generate a sample `ripplefix.yaml` |
+| `ripplefix validate` | Validate your config |
+| `ripplefix scan` | Find breaking changes (read-only) |
+| `ripplefix discover --org <org>` | List an organization's repos, scan them for call sites (manifest-named language, or regex fallback with low confidence for manifest-less repos), and optionally add discovered consumers (`--json`, `--write`) |
+| `ripplefix fix` | Fix + open PRs (`--dry-run`, `--no-pr`, `--json`) |
+| `ripplefix verify` | Re-scan after merge: HEAD re-check and tracking-Issue update (`--repo`, `--pr`, `--sha`, `--json`) |
+| `ripplefix status` | Historical metrics from SQLite + the migration funnel |
+| `ripplefix logs` | Recent activity (`--tail N`, `--json`) |
+| `ripplefix autonomy` | Set/view autonomy level 1–5 + decision audit (`--list`, `--set`, `--logs`, `--export`) |
+| `ripplefix rollback` | Undo the PRs Ripplefix opened (`--dry-run`, `--scan`, `--pr`, `--repo`) |
+| `ripplefix server` | Daemon: `/health`, `/metrics`, `/webhook` |
 
 ## Platforms
 
-Mantior talks to the platform a consumer lives on through one seam, so the same
+Ripplefix talks to the platform a consumer lives on through one seam, so the same
 pipeline works everywhere:
 
 | Platform | Status | What you need |
@@ -98,11 +107,11 @@ consumers:
 ```
 
 The platform is derived from the repository URL; `consumers[].platform` is only
-needed for a host Mantior does not know. A GitLab consumer gets a merge request,
+needed for a host Ripplefix does not know. A GitLab consumer gets a merge request,
 a GitHub or Azure DevOps one a pull request - everything else (the fix, the
 validation sandbox, the PR body, the rollback) is identical.
 
-Three platform differences are worth knowing, because Mantior says so instead of
+Three platform differences are worth knowing, because Ripplefix says so instead of
 pretending: Bitbucket Cloud pull requests have no labels, a declined Bitbucket
 pull request cannot be reopened through the API, and Azure DevOps pull requests
 have no labels either - their reviewers are Azure identities, so a reviewer
@@ -113,37 +122,37 @@ name that matches no identity is skipped.
 1. **Diff engine** — OpenAPI v1→v2 comparison (endpoints, schemas, properties, types, enums, required fields) with rename heuristics + confidence scores, and a GraphQL SDL differ (type/field removal, renames, type changes) when `api.protocol` is `graphql`.
 2. **Policy gate** — every detected change is judged before anything is touched: the policy rules, the autonomy level (with per-change overrides and confidence thresholds) and the approval gates decide whether the fixer may modify consumer code, whether a PR may be opened, and whether a human has to look at it. Hard refusals win, and anything held back is named in the PR body — never dropped silently.
 3. **Scanner** — ts-morph AST walker (TS/JS) and a CPython `ast` walker; regex fallback for other languages.
-4. **Fixer** — deterministic rule engine first (config `mappings`), then an OpenAI fallback gated on ≥ 70% confidence. LLM spend is guarded by hard cost caps (per-scan/day/month, persisted to SQLite), cost-aware model routing (cheapest capable model, budget-based downgrades), rate limiting, and response caching. Anything uncertain lands in a manual-review bucket — Mantior never guesses silently.
+4. **Fixer** — deterministic rule engine first (config `mappings`), then an OpenAI fallback gated on ≥ 70% confidence. LLM spend is guarded by hard cost caps (per-scan/day/month, persisted to SQLite), cost-aware model routing (cheapest capable model, budget-based downgrades), rate limiting, and response caching. Anything uncertain lands in a manual-review bucket — Ripplefix never guesses silently.
 5. **Validation sandbox** — the consumer's own pipeline (install → type-check → test → build) runs against the patched clone inside a network-blackholed sandbox; the verdict is reported in the PR body.
 6. **Test fixtures** — mocks and assertions for renamed fields are remediated alongside the source fixes, so the consumer's suite actually passes.
 7. **PR opener** — direct branch with automatic fork fallback; deduplicated; labels + reviewers; PRs are always human-reviewed before merging (no auto-merge, by design).
 
 ## Autonomy
 
-Mantior ships a 1–5 **autonomy dial** so you control how much it may change: **1 Observe** (monitor only) → **2 Recommend** (analyze, change nothing) → **3 Simulate** (fix in the isolated clone, no PRs) → **4 Execute with Approval** (PRs, default) → **5 Execute Automatically** (≥90% confidence, low-risk). Every decision is confidence-scored, **enforced** (a change the gate refuses is never applied) and written to an `autonomy_logs` audit trail:
+Ripplefix ships a 1–5 **autonomy dial** so you control how much it may change: **1 Observe** (monitor only) → **2 Recommend** (analyze, change nothing) → **3 Simulate** (fix in the isolated clone, no PRs) → **4 Execute with Approval** (PRs, default) → **5 Execute Automatically** (≥90% confidence, low-risk). Every decision is confidence-scored, **enforced** (a change the gate refuses is never applied) and written to an `autonomy_logs` audit trail:
 
 ```bash
-mantior autonomy --list
-mantior autonomy --set 4
-mantior autonomy --logs --tail 20
-mantior autonomy --export report.json
+ripplefix autonomy --list
+ripplefix autonomy --set 4
+ripplefix autonomy --logs --tail 20
+ripplefix autonomy --export report.json
 ```
 
 ## Rolling back
 
-Every migration PR Mantior opened is recorded, so a bad batch can be undone from
+Every migration PR Ripplefix opened is recorded, so a bad batch can be undone from
 the CLI — no config file needed, only a GitHub token:
 
 ```bash
-mantior rollback --dry-run          # what would happen
-mantior rollback                    # undo the latest scan
-mantior rollback --scan 12          # undo one scan
-mantior rollback --pr 42            # undo a single pull request
-mantior rollback --repo acme/web    # only one consumer
+ripplefix rollback --dry-run          # what would happen
+ripplefix rollback                    # undo the latest scan
+ripplefix rollback --scan 12          # undo one scan
+ripplefix rollback --pr 42            # undo a single pull request
+ripplefix rollback --repo acme/web    # only one consumer
 ```
 
 An **open** migration PR is closed and its branch deleted. A **merged** one gets a
-compensating PR that reverts the merge commit — Mantior never merges anything
+compensating PR that reverts the merge commit — Ripplefix never merges anything
 itself, so the undo is reviewed like every other change. A PR that was closed
 without merging is skipped: nothing happened, nothing to undo.
 
@@ -153,7 +162,7 @@ work applied.
 
 ## Configuration
 
-See `mantior.yaml` and [docs/index.md](docs/index.md) for the full reference. `${ENV_VAR}` values in the config are interpolated from the environment.
+See `ripplefix.yaml` and [docs/index.md](docs/index.md) for the full reference. `${ENV_VAR}` values in the config are interpolated from the environment.
 
 ```yaml
 api:
@@ -172,7 +181,7 @@ security:
 rules:
   auto_pr: true
   default_reviewer: "@api-team"
-  pr_labels: ["dependencies", "mantior"]
+  pr_labels: ["dependencies", "ripplefix"]
 
 economics:
   estimated_hours_per_fix: 4      # hours one consumer migration costs by hand
@@ -199,40 +208,40 @@ asks: **how bad is this, and what does it save?**
   blast radius (the consumer repositories that still call the changed API),
   call sites, breaking and risky change volume, the work left for a human and
   the fixer's confidence. The pull request lists every factor and its points,
-  and names the inputs Mantior does not have yet (runtime traffic, test
+  and names the inputs Ripplefix does not have yet (runtime traffic, test
   coverage, deprecation deadline) instead of counting them as zero.
 - **Migration tax, staged** - the engineering time and cost of the proposed
   migrations, from the `economics` block below. It is a funnel, not a claim:
   `proposed` when the PR opens, `merged` when it merges, `verified` only after
   a post-merge re-scan confirms every proposed call site is gone. The PR body
-  and `mantior fix` label it **proposed**; `verified` is the number that counts.
+  and `ripplefix fix` label it **proposed**; `verified` is the number that counts.
 
-`mantior fix` prints the risk score and the proposed tax, `mantior fix --json`
+`ripplefix fix` prints the risk score and the proposed tax, `ripplefix fix --json`
 returns both, and the metrics are on `/metrics`:
-`mantior_migration_risk_score{repo}` (gauge: the last run's run-level score,
-stamped on each affected repository), `mantior_migration_tax_hours_total{state}` and
-`mantior_migration_tax_cost_total{state,currency}` (cumulative attainment
+`ripplefix_migration_risk_score{repo}` (gauge: the last run's run-level score,
+stamped on each affected repository), `ripplefix_migration_tax_hours_total{state}` and
+`ripplefix_migration_tax_cost_total{state,currency}` (cumulative attainment
 of `proposed`, `merged`, `verified`), plus the database-derived gauges
-`mantior_migration_funnel_count{state}` and
-`mantior_migration_funnel_hours{state}`.
+`ripplefix_migration_funnel_count{state}` and
+`ripplefix_migration_funnel_hours{state}`.
 
 ## The verification loop
 
-Merged is not the same as correct. When Mantior opens a migration PR it records
+Merged is not the same as correct. When Ripplefix opens a migration PR it records
 the intent in SQLite: the pull request, the breaking changes, and a
 **fingerprint** for every call site the PR proposes to remove (repository,
 file, call kind, target, enclosing symbol, change identity — never the line
 number, so a moved call site is still the same call site). A tracking Issue
 opens on the consumer repository with the same call sites.
 
-- **On merge** (`pull_request` webhook, `closed` + `merged`), Mantior fetches
+- **On merge** (`pull_request` webhook, `closed` + `merged`), Ripplefix fetches
   the **merge commit** by SHA in an ephemeral clone, re-scans it and checks
   every proposed fingerprint. If all are gone the migration is **verified**;
   if some remain it is **partial** and the Issue lists them. Definitive access
   loss (401/403/404, authentication failure, repository gone) makes it
   **unverifiable** — silence is never treated as success. The merge commit is
   never replaced by the default branch.
-- **On demand** (`mantior verify`), Mantior re-scans the current `HEAD` of each
+- **On demand** (`ripplefix verify`), Ripplefix re-scans the current `HEAD` of each
   consumer with settled migrations. A verified call site that reappears is a
   **regression** and reopens the Issue; a partial or unverifiable site that is
   gone is promoted to **verified**. Definitive access loss becomes
@@ -256,14 +265,14 @@ opens on the consumer repository with the same call sites.
 - Verification is **read-only**: it clones, scans, updates the database and the
   Issue. It never edits code and never opens pull requests.
 
-Set `verification.issue_tracking: false` in `mantior.yaml` to keep the
+Set `verification.issue_tracking: false` in `ripplefix.yaml` to keep the
 lifecycle in SQLite without opening Issues.
 
-`mantior verify --json` reports `observationHealth`, `consecutiveFailures` and
+`ripplefix verify --json` reports `observationHealth`, `consecutiveFailures` and
 `lastSuccessfulScanAt` per migration, and the text output shows observation
 health when it is not `fresh`. The metrics expose the same split:
-`mantior_verification_observation_health{repo,state="fresh|stale|unreachable"}`
-and `mantior_verification_last_success_timestamp_seconds{repo}`.
+`ripplefix_verification_observation_health{repo,state="fresh|stale|unreachable"}`
+and `ripplefix_verification_last_success_timestamp_seconds{repo}`.
 
 ## Security
 
@@ -291,20 +300,20 @@ npm run build        # tsc → dist/
 - [User documentation](docs/index.md)
 - [Architecture](docs/architecture.md)
 - [Resume map](docs/resume-map.md) — what runs, what is built but idle, and the order to rejoin them
-- [Fixture organization](docs/fixture-org.md) — the `mantior-labs` live fixture org for `discover` and the verification loop, and how to reset it
+- [Fixture organization](docs/fixture-org.md) — the `ripplefix-labs` live fixture org for `discover` and the verification loop, and how to reset it
 
 ## Roadmap
 
 **v1 — shipped.** GitHub · TS + Python consumers · 9 CLI commands · REST **and** GraphQL · verified webhooks · SQLite state · validation sandbox · test-fixture remediation · autonomy dial · LLM cost caps · Docker.
 
-**v1.2 — shipped.** `mantior rollback` undoes the migration PRs Mantior opened, from the
+**v1.2 — shipped.** `ripplefix rollback` undoes the migration PRs Ripplefix opened, from the
 CLI · the safety layer wired into the pipeline (permissions, idempotency, dry-run) ·
 GitHub Enterprise, GitLab and Bitbucket Cloud behind one `PlatformClient` seam.
 
 **v1.5 — the wiring pass (done).** `WorkflowEngine` + `PolicyEngine` + `ApprovalManager` are now the spine of the orchestrator: every run is a real workflow, and the per-change autonomy decision is enforced rather than merely logged. Since then: the LLM fixer receives the target API's schema, the two metrics registries were merged into one, and the dead modules were deleted. Remaining: the idle cost-control duplicate, the per-operation timeouts and rate limits.
 See [docs/resume-map.md](docs/resume-map.md).
 
-**v1.4 — config schema + watcher.** `mantior.yaml` is now defined by a Zod schema (`src/config/schema.ts`). `mantior validate` reports structured errors with field paths and a `--json` mode. `mantior server --watch` polls the config and reloads without restarting; invalid edits keep the previous good config, so an in-progress save never crashes a long-running daemon.
+**v1.4 — config schema + watcher.** `ripplefix.yaml` is now defined by a Zod schema (`src/config/schema.ts`). `ripplefix validate` reports structured errors with field paths and a `--json` mode. `ripplefix server --watch` polls the config and reloads without restarting; invalid edits keep the previous good config, so an in-progress save never crashes a long-running daemon.
 
 **v1.5 — visible and verified.** The migration graph, risk score and staged
 migration-tax funnel turn a run into a blast-radius report; the closed-loop
@@ -312,18 +321,18 @@ verification re-scans the merged commit and HEAD to prove each migration
 actually landed. Positioning: *see your API's blast radius before you ship* →
 *verified API migrations*.
 
-**v1.6 — consumer onboarding.** `mantior discover --org` lists an
+**v1.6 — consumer onboarding.** `ripplefix discover --org` lists an
 organization's repositories through the REST repositories API, scans
 candidates with the existing call-site scanner (in the language a root
 manifest names, with a regex fallback reported as `language: unknown` and
 low confidence when no manifest is recognized), reports skipped and
 unverifiable repositories explicitly, and offers to add discovered consumers
-to `mantior.yaml` (`--write`).
+to `ripplefix.yaml` (`--write`).
 
 **v2 — reach.** Real OpenTelemetry SDK. Azure DevOps now joins the `PlatformClient` seam, so GitHub, GitHub Enterprise, GitLab, Bitbucket Cloud and Azure DevOps all run the same pipeline.
 
-**Never.** Auto-merge. Mantior opens reviewable PRs; merging stays a human decision, by design.
+**Never.** Auto-merge. Ripplefix opens reviewable PRs; merging stays a human decision, by design.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Mantior is an open-source project; PRs welcome.
+MIT — see [LICENSE](LICENSE). Ripplefix is an open-source project; PRs welcome.

@@ -3,10 +3,10 @@ import { SafetyAuditLogger } from './audit';
 export type EnvironmentName = 'development' | 'staging' | 'production';
 
 /**
- * The identity Mantior acts under, whoever triggered the run. Its scope
+ * The identity Ripplefix acts under, whoever triggered the run. Its scope
  * decides how far the agent may go on its own in each environment.
  */
-export const AGENT_IDENTITY = 'mantior';
+export const AGENT_IDENTITY = 'ripplefix';
 
 export interface PermissionScope {
   /** What can be accessed */
@@ -182,12 +182,12 @@ export class PermissionManager {
   }
 
   private loadDefaultPermissions(): void {
-    // Mantior's own automation identity. It may remediate automatically in
+    // Ripplefix's own automation identity. It may remediate automatically in
     // development and staging. Production is deliberately absent: the
     // decision layer caps a production run at "PR with approval" unless the
     // initiator holds an explicit production grant.
     this.addPermission({
-      name: 'Mantior Automation',
+      name: 'Ripplefix Automation',
       description: 'Automated remediation in non-production environments',
       scope: {
         resources: ['*'],

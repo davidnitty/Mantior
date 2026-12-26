@@ -8,8 +8,8 @@ describe('metrics', () => {
     fixAttempts.inc({ result: 'deterministic' });
 
     const content = await metricsContent();
-    expect(content).toContain('mantior_prs_opened_total');
-    expect(content).toContain('mantior_fix_attempts_total');
+    expect(content).toContain('ripplefix_prs_opened_total');
+    expect(content).toContain('ripplefix_fix_attempts_total');
     expect(content).toContain('repo="acme/web"');
   });
 });

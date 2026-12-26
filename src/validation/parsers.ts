@@ -12,7 +12,7 @@ export interface TestResults {
 const RAW_OUTPUT_TAIL = 1000;
 
 /**
- * Factory to route output to the correct parser based on mantior.yaml config.
+ * Factory to route output to the correct parser based on ripplefix.yaml config.
  */
 export function parseTestOutput(
   framework: string,

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { AuditLogger } from '../logger';
 
 describe('AuditLogger', () => {
@@ -13,13 +13,13 @@ describe('AuditLogger', () => {
   let audit: AuditLogger;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-audit-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-audit-'));
     dbPath = join(testDir, 'test.db');
-    audit = new AuditLogger(MantiorDatabase.getInstance(dbPath));
+    audit = new AuditLogger(RipplefixDatabase.getInstance(dbPath));
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 

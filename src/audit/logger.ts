@@ -1,5 +1,5 @@
 import { logger } from '../logger';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 export interface AuditEntry {
   id?: number;
@@ -30,9 +30,9 @@ export interface AuditSearchParams {
  * are append-only; search/export read from the same store.
  */
 export class AuditLogger {
-  private readonly db: MantiorDatabase;
+  private readonly db: RipplefixDatabase;
 
-  constructor(db = MantiorDatabase.getInstance()) {
+  constructor(db = RipplefixDatabase.getInstance()) {
     this.db = db;
   }
 
@@ -81,7 +81,9 @@ export class AuditLogger {
   }
 }
 
-function toAuditEntry(record: ReturnType<MantiorDatabase['searchAuditLogs']>[number]): AuditEntry {
+function toAuditEntry(
+  record: ReturnType<RipplefixDatabase['searchAuditLogs']>[number],
+): AuditEntry {
   return { ...record };
 }
 
