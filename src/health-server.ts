@@ -5,7 +5,7 @@ import express from 'express';
 import { router as dashboardRouter } from './dashboard/api';
 import { logger } from './logger';
 import { metricsContent } from './metrics';
-import { MantiorDatabase } from './state/database';
+import { RipplefixDatabase } from './state/database';
 import { getVersion } from './version';
 import { setupWebhookRoutes } from './webhook/handler';
 
@@ -23,7 +23,7 @@ export function createApp(): express.Express {
   app.get('/ready', (_req, res) => {
     let ready = true;
     try {
-      MantiorDatabase.getInstance().getLatestScan();
+      RipplefixDatabase.getInstance().getLatestScan();
     } catch {
       ready = false;
     }
@@ -51,7 +51,7 @@ export function createApp(): express.Express {
 export function startHealthServer(port = Number(process.env.HEALTH_PORT ?? '8080')): Server {
   const app = createApp();
   const server = app.listen(port, () => {
-    logger.info({ port }, 'Mantior health server listening');
+    logger.info({ port }, 'Ripplefix health server listening');
   });
   return server;
 }

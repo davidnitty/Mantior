@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import { AuditLogger } from '../../audit/logger';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { RunbookRepository } from '../runbooks';
 
 describe('RunbookRepository', () => {
@@ -13,16 +13,16 @@ describe('RunbookRepository', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-runbooks-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-runbooks-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
-  const audit = (): AuditLogger => new AuditLogger(MantiorDatabase.getInstance(dbPath));
+  const audit = (): AuditLogger => new AuditLogger(RipplefixDatabase.getInstance(dbPath));
 
   it('returns the breaking-change runbook when triggered', () => {
     const repo = new RunbookRepository(audit());

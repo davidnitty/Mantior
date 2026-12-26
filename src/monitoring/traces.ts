@@ -9,7 +9,7 @@ export class TracerManager {
   private readonly tracer: Tracer;
 
   constructor() {
-    this.tracer = trace.getTracer('mantior');
+    this.tracer = trace.getTracer('ripplefix');
   }
 
   startSpan(name: string, attributes?: Record<string, string>): Span {

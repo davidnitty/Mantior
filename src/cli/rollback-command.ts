@@ -12,7 +12,7 @@ import {
   type PlatformCredentialSources,
 } from '../platforms/registry';
 import { rollbackManager, type RollbackManager, type RollbackStep } from '../safety/rollback';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 export interface RollbackOptions {
   /** Optional config file - only used for platform tokens and base URLs. */
@@ -41,7 +41,7 @@ export interface RollbackReport {
 
 export interface RollbackDeps {
   /** Database the recorded pull requests are read from. */
-  db?: MantiorDatabase;
+  db?: RipplefixDatabase;
   /** The client that talks to a repository's platform. */
   clientFor?: PlatformClientFactory;
   /** The plan runner the rollback steps are executed with. */
@@ -49,7 +49,7 @@ export interface RollbackDeps {
 }
 
 /**
- * Undo the migration pull requests Mantior opened.
+ * Undo the migration pull requests Ripplefix opened.
  *
  * Every candidate is inspected first: nothing is closed or reverted before
  * the whole set is understood. An open pull request is closed, a merged one
@@ -61,7 +61,7 @@ export async function rollbackCommand(
   options: RollbackOptions,
   deps: RollbackDeps = {},
 ): Promise<RollbackReport> {
-  const db = deps.db ?? MantiorDatabase.getInstance();
+  const db = deps.db ?? RipplefixDatabase.getInstance();
   const json = options.json === true;
   const dryRun = options.dryRun === true;
 
@@ -79,7 +79,7 @@ export async function rollbackCommand(
 
   if (targets.length === 0) {
     if (!json) {
-      console.log(chalk.yellow('\n⚠️  No Mantior pull requests to roll back.'));
+      console.log(chalk.yellow('\n⚠️  No Ripplefix pull requests to roll back.'));
     }
     return report;
   }
@@ -133,7 +133,7 @@ export async function rollbackCommand(
   }
 
   if (!json) {
-    console.log(chalk.blue('\n🛡️  MANTIOR ROLLBACK\n'));
+    console.log(chalk.blue('\n🛡️  RIPPLEFIX ROLLBACK\n'));
     console.log(chalk.gray(`Scan #${report.scanId ?? '-'} - ${inspected.length} pull request(s)`));
     for (const item of inspected) {
       const label = `${item.target.repo}#${item.target.prNumber}`;
@@ -289,7 +289,7 @@ async function undo(
       await reverter.closeCompensating(
         item.ref,
         number,
-        `mantior/revert/pr-${item.target.prNumber}`,
+        `ripplefix/revert/pr-${item.target.prNumber}`,
       );
     }
     markUndone(outcome);
@@ -319,7 +319,7 @@ function outcomeKey(item: InspectedTarget): string {
 }
 
 /** The pull requests the command should consider. */
-function selectTargets(db: MantiorDatabase, options: RollbackOptions): RollbackTarget[] {
+function selectTargets(db: RipplefixDatabase, options: RollbackOptions): RollbackTarget[] {
   const prFilter = options.pr ? Number.parseInt(options.pr, 10) : undefined;
   const repoFilter = options.repo?.toLowerCase();
 

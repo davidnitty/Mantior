@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from '@jest/globals';
 import { CostController } from '../../cost-control';
 import type { BreakingChange } from '../../diff/engine';
 import type { CallSite } from '../../scanner/ast-walker';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { FixComplexity } from '../deterministic';
 import { LLMRouter } from '../llm-router';
 
@@ -38,18 +38,18 @@ describe('LLMRouter', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-router-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-router-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const routerWith = (
     config: Partial<ConstructorParameters<typeof CostController>[0]>,
-  ): LLMRouter => new LLMRouter(new CostController(config, MantiorDatabase.getInstance(dbPath)));
+  ): LLMRouter => new LLMRouter(new CostController(config, RipplefixDatabase.getInstance(dbPath)));
 
   it('routes LOW complexity to the cheapest tier (gpt-4o-mini)', () => {
     const result = routerWith({}).route(callSite, change, FixComplexity.LOW);
@@ -91,7 +91,7 @@ describe('LLMRouter', () => {
   it('tracks actual usage against the cost controller', () => {
     const controller = new CostController(
       { maxCostPerDay: 5, maxCostPerMonth: 100, maxCostPerScan: 100 },
-      MantiorDatabase.getInstance(dbPath),
+      RipplefixDatabase.getInstance(dbPath),
     );
     const router = new LLMRouter(controller);
     router.trackCall(

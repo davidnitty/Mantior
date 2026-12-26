@@ -29,19 +29,19 @@ FROM node:20-alpine
 RUN apk add --no-cache git openssh-client
 
 # Run as a non-root user.
-RUN addgroup -g 1001 -S mantior && \
-    adduser -u 1001 -S mantior -G mantior
+RUN addgroup -g 1001 -S ripplefix && \
+    adduser -u 1001 -S ripplefix -G ripplefix
 
 WORKDIR /app
 
-COPY --from=builder --chown=mantior:mantior /app/dist ./dist
-COPY --from=builder --chown=mantior:mantior /app/node_modules ./node_modules
-COPY --from=builder --chown=mantior:mantior /app/package.json ./
+COPY --from=builder --chown=ripplefix:ripplefix /app/dist ./dist
+COPY --from=builder --chown=ripplefix:ripplefix /app/node_modules ./node_modules
+COPY --from=builder --chown=ripplefix:ripplefix /app/package.json ./
 
 # Persist the SQLite state database.
-VOLUME ["/app/.mantior"]
+VOLUME ["/app/.ripplefix"]
 
-USER mantior
+USER ripplefix
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD node -e "require('http').get('http://localhost:8080/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"

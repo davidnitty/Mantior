@@ -1,10 +1,10 @@
-# Mantior Architecture
+# Ripplefix Architecture
 
 ## High-Level Overview
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ Mantior                                                                   │
+│ Ripplefix                                                                   │
 │                                                                           │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                        │
 │  │     CLI     │  │   Server    │  │   Webhook   │                        │
@@ -118,7 +118,7 @@ The seam every code-hosting platform implements:
   pull request for a merged one.
 
 ### Database (`src/state/database.ts`)
-SQLite at `~/.mantior/mantior.db`. Tables: `scans`, `prs`, `errors`, `metrics`,
+SQLite at `~/.ripplefix/ripplefix.db`. Tables: `scans`, `prs`, `errors`, `metrics`,
 `configs`, `consumers`. Powers `status` and `logs`.
 
 ### Webhook (`src/webhook/`)

@@ -11,9 +11,9 @@ describe('ConfigWatcher', () => {
   let configPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-config-watch-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-config-watch-'));
 
-    configPath = join(testDir, 'mantior.yaml');
+    configPath = join(testDir, 'ripplefix.yaml');
   });
 
   afterEach(() => {

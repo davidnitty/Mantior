@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import Database from 'better-sqlite3';
 
@@ -109,7 +109,7 @@ export interface ConsumerRecord {
 export type MigrationProtocol = 'rest' | 'graphql';
 
 /**
- * How recently Mantior could observe a migration's code. Kept separate from
+ * How recently Ripplefix could observe a migration's code. Kept separate from
  * what it knows about the code (the migration state): a transient clone or
  * scan failure degrades observation health without touching the state.
  */
@@ -121,7 +121,7 @@ export type ObservationHealth = 'fresh' | 'stale' | 'unreachable';
  */
 export interface MigrationRecord {
   id: number;
-  /** The consumer repository URL as written in mantior.yaml. */
+  /** The consumer repository URL as written in ripplefix.yaml. */
   repo: string;
   /** The normalized slug (owner/repo) used to match platform webhooks. */
   repo_slug: string;
@@ -265,8 +265,8 @@ type InsertAutonomyLog = Omit<AutonomyLog, 'id'>;
 // DATABASE
 // ──────────────────────────────────────────────
 
-export class MantiorDatabase {
-  private static instances = new Map<string, MantiorDatabase>();
+export class RipplefixDatabase {
+  private static instances = new Map<string, RipplefixDatabase>();
 
   private readonly db: Database.Database;
 
@@ -275,23 +275,26 @@ export class MantiorDatabase {
     this.db.pragma('journal_mode = WAL');
     this.initializeTables();
     this.migrate();
-    logger.info({ dbPath }, 'Mantior database initialized');
+    logger.info({ dbPath }, 'Ripplefix database initialized');
   }
 
-  static getInstance(dbPath?: string): MantiorDatabase {
+  static getInstance(dbPath?: string): RipplefixDatabase {
     const path = dbPath ?? defaultDatabasePath();
-    const existing = MantiorDatabase.instances.get(path);
+    if (dbPath === undefined) {
+      migrateLegacyDatabase(path);
+    }
+    const existing = RipplefixDatabase.instances.get(path);
     if (existing) {
       return existing;
     }
-    const instance = new MantiorDatabase(path);
-    MantiorDatabase.instances.set(path, instance);
+    const instance = new RipplefixDatabase(path);
+    RipplefixDatabase.instances.set(path, instance);
     return instance;
   }
 
   close(): void {
     this.db.close();
-    MantiorDatabase.instances.delete(this.dbPath);
+    RipplefixDatabase.instances.delete(this.dbPath);
   }
 
   // ──────────────────────────────────────────────
@@ -797,7 +800,7 @@ export class MantiorDatabase {
     };
   }
 
-  /** Unified recent activity for `mantior logs`. */
+  /** Unified recent activity for `ripplefix logs`. */
   getRecentActivity(limit = 50): ActivityEntry[] {
     const entries: ActivityEntry[] = [];
     for (const scan of this.getLatestScans(limit)) {
@@ -1092,12 +1095,59 @@ function rowToMigrationSite(row: Record<string, unknown>): MigrationSiteRecord {
   };
 }
 
+export const DEFAULT_DATABASE_DIR = '.ripplefix';
+export const DEFAULT_DATABASE_FILENAME = 'ripplefix.db';
+export const LEGACY_DATABASE_DIR = '.mantior';
+export const LEGACY_DATABASE_FILENAME = 'mantior.db';
+
+/**
+ * Copy a pre-rename Mantior database (and its SQLite WAL/SHM sidecars) to the
+ * new Ripplefix location on first run. Never overwrites an existing Ripplefix
+ * database and leaves the legacy files in place. Returns true when copied.
+ */
+export function migrateLegacyDatabase(
+  newPath: string,
+  legacyPath: string = join(homedir(), LEGACY_DATABASE_DIR, LEGACY_DATABASE_FILENAME),
+): boolean {
+  if (existsSync(newPath) || !existsSync(legacyPath)) {
+    return false;
+  }
+  try {
+    mkdirSync(dirname(newPath), { recursive: true });
+    copyFileSync(legacyPath, newPath);
+    for (const suffix of ['-wal', '-shm']) {
+      if (existsSync(legacyPath + suffix)) {
+        copyFileSync(legacyPath + suffix, newPath + suffix);
+      }
+    }
+    logger.warn(
+      { from: legacyPath, to: newPath },
+      'Migrated the legacy Mantior database to the Ripplefix location; the old file was left in place',
+    );
+    return true;
+  } catch (error) {
+    // Remove a partial copy so the next run can retry the migration.
+    for (const suffix of ['', '-wal', '-shm']) {
+      rmSync(newPath + suffix, { force: true });
+    }
+    logger.warn(
+      {
+        from: legacyPath,
+        to: newPath,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      'Could not migrate the legacy Mantior database; starting with a new database',
+    );
+    return false;
+  }
+}
+
 function defaultDatabasePath(): string {
-  const dir = join(homedir(), '.mantior');
+  const dir = join(homedir(), DEFAULT_DATABASE_DIR);
   if (!existsSync(dir)) {
     mkdirSync(dir, { recursive: true });
   }
-  return join(dir, 'mantior.db');
+  return join(dir, DEFAULT_DATABASE_FILENAME);
 }
 
 function rowToAuditRecord(row: Record<string, unknown>): AuditRecord {

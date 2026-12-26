@@ -1,6 +1,10 @@
-# 🛡️ Mantior Documentation
+# 🛡️ Ripplefix Documentation
 
-Mantior is an AI agent that automatically fixes breaking API changes in consumer codebases.
+Ripplefix is an AI agent that automatically fixes breaking API changes in consumer codebases.
+
+> Ripplefix was previously named Mantior. Legacy `mantior.yaml` / `MANTIOR_*` names and the
+> `mantior` CLI alias are still accepted with a deprecation warning; see the README for the
+> compatibility and database-migration details.
 
 > New to the codebase, or picking this up after a break? Start with the
 > [resume map](resume-map.md) — it maps what runs, what is built but idle, and the
@@ -9,9 +13,9 @@ Mantior is an AI agent that automatically fixes breaking API changes in consumer
 > For the live fixture organization that exercises `discover` and the verification
 > loop on real GitHub, and how to reset it, see [fixture-org.md](fixture-org.md).
 
-## What is Mantior?
+## What is Ripplefix?
 
-Mantior:
+Ripplefix:
 
 1. **Scans** your API specification changes (live spec vs. your pinned spec)
 2. **Detects** breaking changes (renamed fields, removed endpoints, type changes)
@@ -24,22 +28,22 @@ Mantior:
 ### 1. Install
 
 ```bash
-npm install -g mantior
+npm install -g ripplefix
 ```
 
 Or run with Docker:
 
 ```bash
-docker pull ghcr.io/davidnitty/mantior/mantior:latest
+docker pull ghcr.io/davidnitty/ripplefix/ripplefix:latest
 ```
 
 ### 2. Initialize Configuration
 
 ```bash
-mantior init
+ripplefix init
 ```
 
-This creates `mantior.yaml` in your current directory.
+This creates `ripplefix.yaml` in your current directory.
 
 ### 3. Set Up Your GitHub Token
 
@@ -49,7 +53,7 @@ echo "GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx" > .env
 
 ### 4. Configure Your API
 
-Edit `mantior.yaml`:
+Edit `ripplefix.yaml`:
 
 ```yaml
 api:
@@ -66,24 +70,24 @@ consumers:
 ### 5. Run Your First Scan
 
 ```bash
-mantior scan
+ripplefix scan
 ```
 
 ### 6. Auto-Fix and Open PRs
 
 ```bash
-mantior fix
+ripplefix fix
 ```
 
 ### 7. Monitor
 
 ```bash
-mantior status
+ripplefix status
 ```
 
 ## Configuration Reference
 
-### `mantior.yaml`
+### `ripplefix.yaml`
 
 | Field | Required | Description |
 | :--- | :--- | :--- |
@@ -134,25 +138,25 @@ mantior status
 
 | Command | What it does |
 | :--- | :--- |
-| `mantior init` | Generates a sample `mantior.yaml` |
-| `mantior validate` | Checks config syntax and required fields |
-| `mantior scan` | Lists breaking changes (read-only) |
-| `mantior discover --org <org>` | Lists organization repos via the REST repositories API, scans them for call sites (manifest-named language, or regex fallback with low confidence for manifest-less repos), and offers to add consumers (`--json`, `--write`; GitHub only) |
-| `mantior fix` | Fixes changes and opens PRs |
-| `mantior status` | Shows historical metrics and health |
-| `mantior logs` | Shows recent activity |
-| `mantior autonomy` | Manage autonomy level (1-5) and view decisions |
-| `mantior server` | Runs as a daemon (health + metrics + webhooks + `/api` surface) |
+| `ripplefix init` | Generates a sample `ripplefix.yaml` |
+| `ripplefix validate` | Checks config syntax and required fields |
+| `ripplefix scan` | Lists breaking changes (read-only) |
+| `ripplefix discover --org <org>` | Lists organization repos via the REST repositories API, scans them for call sites (manifest-named language, or regex fallback with low confidence for manifest-less repos), and offers to add consumers (`--json`, `--write`; GitHub only) |
+| `ripplefix fix` | Fixes changes and opens PRs |
+| `ripplefix status` | Shows historical metrics and health |
+| `ripplefix logs` | Shows recent activity |
+| `ripplefix autonomy` | Manage autonomy level (1-5) and view decisions |
+| `ripplefix server` | Runs as a daemon (health + metrics + webhooks + `/api` surface) |
 
 ### Organization Discovery
 
 ```bash
-mantior discover --org acme            # report only
-mantior discover --org acme --json     # machine-readable report
-mantior discover --org acme --write    # also merge discovered consumers into mantior.yaml
+ripplefix discover --org acme            # report only
+ripplefix discover --org acme --json     # machine-readable report
+ripplefix discover --org acme --write    # also merge discovered consumers into ripplefix.yaml
 ```
 
-`mantior discover` is GitHub-organization-only today and needs a token that
+`ripplefix discover` is GitHub-organization-only today and needs a token that
 can read the organization's repositories (`GITHUB_TOKEN` or
 `security.github_token`). It lists repositories with the REST repositories API
 (no code search) and scans them on their default branch. A repository is
@@ -166,12 +170,12 @@ scanner cannot locate (`schema_renamed`), are reported as `unverifiable`, never
 clean.
 Low-confidence matches are still offered as consumers (written with
 `language: unknown`) so you decide whether to add them. `--write` rewrites
-`mantior.yaml` from its parsed YAML, so comments are not preserved; on an
+`ripplefix.yaml` from its parsed YAML, so comments are not preserved; on an
 interactive terminal the CLI asks first.
 
 ## Daemon Endpoints
 
-`mantior server` exposes the following (default port `8080`, override with `HEALTH_PORT`):
+`ripplefix server` exposes the following (default port `8080`, override with `HEALTH_PORT`):
 
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
@@ -202,13 +206,13 @@ interactive terminal the CLI asks first.
 ## Troubleshooting
 
 - **"GITHUB_TOKEN is not set"** — create a `.env` file with `GITHUB_TOKEN=ghp_...`
-- **"Config file not found"** — run `mantior init`, or pass `--config ./path/to/mantior.yaml`
+- **"Config file not found"** — run `ripplefix init`, or pass `--config ./path/to/ripplefix.yaml`
 - **"No breaking changes detected"** — check that `reference_url` points at the live spec, your local spec is the new version, and you have read access
 - **"Failed to clone repository"** — verify the URL, that the token has read access, and that the branch exists
 
 ## Security
 
-Mantior verifies GitHub webhooks using HMAC-SHA256 (`X-Hub-Signature-256`). Always set:
+Ripplefix verifies GitHub webhooks using HMAC-SHA256 (`X-Hub-Signature-256`). Always set:
 
 ```bash
 GITHUB_WEBHOOK_SECRET=your-secret-here
@@ -222,14 +226,14 @@ verification lifecycle stays in SQLite and a warning names the missing permissio
 Published npm versions carry publish attestations and SLSA provenance v1, and
 multi-arch GHCR images share one manifest digest across tags.
 
-## Cost Controls (LLM)Mantior guards OpenAI spend with hard caps — LLM calls **stop entirely** once a limit is hit:
+## Cost Controls (LLM)Ripplefix guards OpenAI spend with hard caps — LLM calls **stop entirely** once a limit is hit:
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `MANTIOR_MAX_COST_PER_SCAN` | `10` | Max LLM cost per scan run (USD) |
-| `MANTIOR_MAX_COST_PER_DAY` | `100` | Max LLM cost per day (HARD STOP, USD) |
-| `MANTIOR_MAX_COST_PER_MONTH` | `500` | Max LLM cost per month (USD) |
-| `MANTIOR_COST_ALERT_THRESHOLD` | `0.8` | Alert at this fraction of the daily limit |
+| `RIPPLEFIX_MAX_COST_PER_SCAN` | `10` | Max LLM cost per scan run (USD) |
+| `RIPPLEFIX_MAX_COST_PER_DAY` | `100` | Max LLM cost per day (HARD STOP, USD) |
+| `RIPPLEFIX_MAX_COST_PER_MONTH` | `500` | Max LLM cost per month (USD) |
+| `RIPPLEFIX_COST_ALERT_THRESHOLD` | `0.8` | Alert at this fraction of the daily limit |
 | `LLM_MAX_CONCURRENT` | `2` | Max concurrent LLM calls |
 | `LLM_CALLS_PER_MINUTE` | `120` | Max LLM calls per minute |
 
@@ -237,9 +241,9 @@ Costs are persisted in SQLite (`metrics` table, `llm_cost`) so limits survive re
 
 ## Autonomy Levels
 
-Mantior's autonomy is a 1–5 dial — start at Level 1 or 2, build trust, climb as confidence grows:
+Ripplefix's autonomy is a 1–5 dial — start at Level 1 or 2, build trust, climb as confidence grows:
 
-| Level | Name | What Mantior does |
+| Level | Name | What Ripplefix does |
 | :--- | :--- | :--- |
 | 1 | Observe | Monitor only — no changes, no fixes |
 | 2 | Recommend | Analyze + locate call sites, propose fixes — nothing applied |
@@ -250,24 +254,24 @@ Mantior's autonomy is a 1–5 dial — start at Level 1 or 2, build trust, climb
 Every decision (change type → effective level → action → confidence) is written to the `autonomy_logs` audit trail in SQLite.
 
 ```bash
-mantior autonomy --list           # show configuration
-mantior autonomy --set 4          # set level (persisted)
-mantior autonomy --logs --tail 20 # recent decisions
-mantior autonomy --export r.json  # audit report
+ripplefix autonomy --list           # show configuration
+ripplefix autonomy --set 4          # set level (persisted)
+ripplefix autonomy --logs --tail 20 # recent decisions
+ripplefix autonomy --export r.json  # audit report
 ```
 
 Change-type overrides and per-level confidence thresholds (30/50/70/90) ship in `src/autonomy/levels.ts`; `alwaysRequireApproval` (schema/endpoint removal) and `neverAutomate` lists are enforced regardless of level.
 
 ## Database
 
-Mantior stores scan history, PR history, and error logs in `~/.mantior/mantior.db`.
+Ripplefix stores scan history, PR history, and error logs in `~/.ripplefix/ripplefix.db`.
 **No source code is ever stored** — all consumer processing is ephemeral (temp clones, then cleanup).
 
 ## CI/CD Integration
 
 ```yaml
-# .github/workflows/mantior.yml
-name: Mantior Scan
+# .github/workflows/ripplefix.yml
+name: Ripplefix Scan
 on:
   push:
     paths:
@@ -277,21 +281,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
-      - name: Run Mantior
-        uses: mantior/action@v1   # published once the action ships
+      - name: Run Ripplefix
+        uses: ripplefix/action@v1   # published once the action ships
         with:
-          config: mantior.yaml
+          config: ripplefix.yaml
           github-token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 ## Migration Guides
 
-- Mantior supports both OpenAPI 2.0 and 3.0 specifications (JSON or YAML).
+- Ripplefix supports both OpenAPI 2.0 and 3.0 specifications (JSON or YAML).
 - Keep your live spec at a stable URL; place the new spec in your repository.
 
 ## Support
 
-- Issues: github.com/mantior/mantior/issues
-- Email: support@mantior.dev
+- Issues: github.com/ripplefix/ripplefix/issues
+- Email: support@ripplefix.dev
 
-Mantior is MIT licensed. See `LICENSE` for details.
+Ripplefix is MIT licensed. See `LICENSE` for details.

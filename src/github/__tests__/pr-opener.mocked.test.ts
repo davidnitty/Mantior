@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
-import type { MantiorConfig } from '../../config/loader';
+import type { RipplefixConfig } from '../../config/loader';
 import type { BreakingChange } from '../../diff/engine';
 import { detectPlatform } from '../../platforms/detect';
 import { PROpener, PROpeningStrategy } from '../pr-opener';
@@ -41,7 +41,7 @@ jest.mock('simple-git', () => ({
 describe('PROpener (mocked GitHub)', () => {
   let testDir: string;
 
-  const config: MantiorConfig = {
+  const config: RipplefixConfig = {
     api: { name: 'Test API', spec: 'spec.yaml', reference_url: 'http://example.com' },
     consumers: [],
     security: { github_token: 'test-token' },
@@ -58,7 +58,7 @@ describe('PROpener (mocked GitHub)', () => {
   };
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-mock-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-mock-'));
     mockGit.checkoutLocalBranch.mockResolvedValue(undefined);
     mockGit.add.mockResolvedValue(undefined);
     mockGit.commit.mockResolvedValue(undefined);
@@ -82,7 +82,7 @@ describe('PROpener (mocked GitHub)', () => {
   });
 
   it('opens a PR directly when the user has write access', async () => {
-    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
+    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'ripplefix-bot' } });
     mockOctokitApi.repos.getCollaboratorPermissionLevel.mockResolvedValue({
       data: { permission: 'write' },
     });
@@ -120,9 +120,9 @@ describe('PROpener (mocked GitHub)', () => {
   });
 
   it('uses the fork strategy when preferred', async () => {
-    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
+    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'ripplefix-bot' } });
     mockOctokitApi.repos.listForks.mockResolvedValue({
-      data: [{ owner: { login: 'mantior-bot' } }],
+      data: [{ owner: { login: 'ripplefix-bot' } }],
     });
     mockOctokitApi.pulls.create.mockResolvedValue({
       data: { html_url: 'https://github.com/acme/web/pull/8', number: 8 },
@@ -143,7 +143,7 @@ describe('PROpener (mocked GitHub)', () => {
   });
 
   it('does not fall back to a fork when push access cannot be verified', async () => {
-    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
+    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'ripplefix-bot' } });
     mockOctokitApi.repos.getCollaboratorPermissionLevel.mockRejectedValue(
       Object.assign(new Error('fetch failed'), { status: 500 }),
     );
@@ -158,7 +158,7 @@ describe('PROpener (mocked GitHub)', () => {
   });
 
   it('propagates PR creation failures', async () => {
-    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'mantior-bot' } });
+    mockOctokitApi.users.getAuthenticated.mockResolvedValue({ data: { login: 'ripplefix-bot' } });
     mockOctokitApi.repos.getCollaboratorPermissionLevel.mockResolvedValue({
       data: { permission: 'write' },
     });

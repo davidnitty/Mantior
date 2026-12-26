@@ -34,7 +34,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/davidnitty/mantior/mantior
+          images: ghcr.io/davidnitty/ripplefix/ripplefix
           tags: |
             type=ref,event=branch
             type=ref,event=pr

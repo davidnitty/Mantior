@@ -9,7 +9,7 @@ import { AutonomyLevel, AutonomyManager } from '../../autonomy/levels';
 import type { BreakingChange } from '../../diff/engine';
 import type { ConfidenceScore } from '../../fixer/confidence';
 import { ApprovalManager } from '../../safety/approvals';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { PolicyEngine } from '../engine';
 import { PolicyGate, type GateContext, toPolicySeverity } from '../gate';
 
@@ -18,12 +18,12 @@ describe('PolicyGate', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-gate-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-gate-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
@@ -49,7 +49,7 @@ describe('PolicyGate', () => {
   });
 
   const buildGate = (level: AutonomyLevel): { gate: PolicyGate; policy: PolicyEngine } => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
     const policy = new PolicyEngine(audit, new AutonomyManager(level, db));
     const gate = new PolicyGate(policy, new AutonomyManager(level, db), new ApprovalManager(audit));

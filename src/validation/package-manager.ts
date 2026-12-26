@@ -14,7 +14,7 @@ const DETECTORS: Array<{ manager: PackageManager; files: string[] }> = [
 
 /**
  * Detect the package manager for a cloned repo from its lockfiles, unless the
- * user configured an explicit override in mantior.yaml.
+ * user configured an explicit override in ripplefix.yaml.
  */
 export function resolvePackageManager(repoPath: string, override?: string): string {
   if (override && override !== 'auto') {

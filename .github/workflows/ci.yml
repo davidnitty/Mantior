@@ -71,7 +71,9 @@ jobs:
 
       - name: Integration Tests
         env:
-          GITHUB_TOKEN: ${{ secrets.MANTIOR_TEST_TOKEN }}
+          # RIPPLEFIX_TEST_TOKEN is the new secret; the pre-rename secret is
+          # still used until it is recreated under the new name.
+          GITHUB_TOKEN: ${{ secrets.RIPPLEFIX_TEST_TOKEN || secrets.MANTIOR_TEST_TOKEN }}
         run: npm run test:integration
 
       # E2E tests are skipped in CI (manual only)

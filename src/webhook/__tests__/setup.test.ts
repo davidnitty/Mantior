@@ -19,7 +19,7 @@ jest.mock('@octokit/rest', () => ({
 const config = {
   owner: 'acme',
   repo: 'web',
-  webhookUrl: 'https://mantior.example.com/webhook',
+  webhookUrl: 'https://ripplefix.example.com/webhook',
   secret: 'shared-secret',
 };
 
@@ -37,7 +37,7 @@ describe('setupGitHubWebhook', () => {
       owner: 'acme',
       repo: 'web',
       config: {
-        url: 'https://mantior.example.com/webhook',
+        url: 'https://ripplefix.example.com/webhook',
         content_type: 'json',
         secret: 'shared-secret',
       },
@@ -49,7 +49,7 @@ describe('setupGitHubWebhook', () => {
 
   it('updates the webhook when the same URL already exists', async () => {
     mockListWebhooks.mockResolvedValue({
-      data: [{ id: 99, config: { url: 'https://mantior.example.com/webhook' } }],
+      data: [{ id: 99, config: { url: 'https://ripplefix.example.com/webhook' } }],
     });
 
     await setupGitHubWebhook(config, 'token');
@@ -59,7 +59,7 @@ describe('setupGitHubWebhook', () => {
       repo: 'web',
       hook_id: 99,
       config: {
-        url: 'https://mantior.example.com/webhook',
+        url: 'https://ripplefix.example.com/webhook',
         content_type: 'json',
         secret: 'shared-secret',
       },

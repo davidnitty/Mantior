@@ -70,10 +70,10 @@ export interface RollbackInspection {
 }
 
 /**
- * Undoes the migration pull requests Mantior opened.
+ * Undoes the migration pull requests Ripplefix opened.
  *
  * An open pull request is closed and its branch deleted. A merged one gets a
- * compensating pull request that reverts the merge commit - Mantior never
+ * compensating pull request that reverts the merge commit - Ripplefix never
  * merges anything itself, so the revert is a reviewable change too.
  */
 export class PRReverter {
@@ -185,7 +185,7 @@ export class PRReverter {
   /**
    * Open a compensating pull request that reverts a merged migration.
    * The merge commit is reverted on a fresh branch and pushed as a new pull
-   * request - the same reviewable shape as every other Mantior change.
+   * request - the same reviewable shape as every other Ripplefix change.
    */
   async revert(
     target: RollbackTarget,
@@ -196,14 +196,14 @@ export class PRReverter {
     headRepo?: string,
   ): Promise<RollbackOutcome> {
     const client = this.client(ref);
-    const dir = await mkdtemp(join(tmpdir(), 'mantior-rollback-'));
-    const branch = `mantior/revert/pr-${target.prNumber}`;
+    const dir = await mkdtemp(join(tmpdir(), 'ripplefix-rollback-'));
+    const branch = `ripplefix/revert/pr-${target.prNumber}`;
 
     try {
       const git = simpleGit(dir);
       await git.clone(client.authenticatedRemoteUrl(ref, ref.owner), dir, ['--branch', baseRef]);
-      await git.addConfig('user.name', 'Mantior');
-      await git.addConfig('user.email', 'mantior@users.noreply.github.com');
+      await git.addConfig('user.name', 'Ripplefix');
+      await git.addConfig('user.email', 'ripplefix@users.noreply.github.com');
       await git.checkoutLocalBranch(branch);
       // git revert needs the mainline parent of a merge commit (-m 1).
       await git.revert(mergeSha, { '-m': '1', '--no-edit': null });
@@ -219,16 +219,16 @@ export class PRReverter {
         headBranch: branch,
         headOwner: owner,
         baseBranch: baseRef,
-        title: `Revert "Mantior migration" (PR #${target.prNumber})`,
+        title: `Revert "Ripplefix migration" (PR #${target.prNumber})`,
         body: [
-          '## Revert of a Mantior migration',
+          '## Revert of a Ripplefix migration',
           '',
           `This pull request reverts the merge of ${target.prUrl}.`,
           '',
           'The API change that migration targeted has been rolled back, so this',
           'pull request restores the previous contract in the consumer.',
           '',
-          'Opened by `mantior rollback`. Merging stays a human decision.',
+          'Opened by `ripplefix rollback`. Merging stays a human decision.',
         ].join('\n'),
       });
 

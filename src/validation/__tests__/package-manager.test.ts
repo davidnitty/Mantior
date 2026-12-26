@@ -10,7 +10,7 @@ describe('package manager detection', () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-pm-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-pm-'));
   });
 
   afterEach(() => {

@@ -54,12 +54,12 @@ describe('PlatformHttpClient', () => {
   it('sends basic authentication when a platform needs it', () => {
     new PlatformHttpClient({
       baseUrl: 'https://api.example.com',
-      auth: { username: 'mantior-bot', password: 'app-password' },
+      auth: { username: 'ripplefix-bot', password: 'app-password' },
     });
 
     expect(mockedCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        auth: { username: 'mantior-bot', password: 'app-password' },
+        auth: { username: 'ripplefix-bot', password: 'app-password' },
       }),
     );
   });

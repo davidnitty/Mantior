@@ -8,12 +8,12 @@ export interface MaskedSecret {
 /**
  * Detects and masks secrets before code is sent to an LLM, preventing the
  * accidental leakage of production credentials. Values are replaced with
- * deterministic placeholders (`__MANTIOR_SEC_N__`) before the prompt is
+ * deterministic placeholders (`__RIPPLEFIX_SEC_N__`) before the prompt is
  * built, and swapped back in after the model returns its code.
  */
 export class SecretMasker {
   private readonly secrets: MaskedSecret[] = [];
-  private readonly placeholderPrefix = '__MANTIOR_SEC_';
+  private readonly placeholderPrefix = '__RIPPLEFIX_SEC_';
 
   // Common high-risk secret patterns.
   private readonly patterns: Array<{ name: string; regex: RegExp }> = [

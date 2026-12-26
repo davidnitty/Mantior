@@ -160,7 +160,7 @@ function parseAzureRef(host: string, path: string): RepoRef | undefined {
 
 /**
  * Resolve a consumer's repository URL into the platform and repository it
- * means. Returns undefined when the host is not a platform Mantior knows.
+ * means. Returns undefined when the host is not a platform Ripplefix knows.
  */
 export function detectPlatform(repoUrl: string, hints: PlatformHints = {}): RepoRef | undefined {
   const parsed = parseRepositoryUrl(repoUrl);

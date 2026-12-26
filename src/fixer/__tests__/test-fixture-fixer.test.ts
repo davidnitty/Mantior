@@ -108,7 +108,7 @@ describe('applyTestFixtureFixes', () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-fixtures-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-fixtures-'));
   });
 
   afterEach(() => {

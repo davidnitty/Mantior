@@ -2,7 +2,7 @@ import { dump, load } from 'js-yaml';
 
 import { repoSlugFromUrl } from './manifest';
 
-/** One consumer entry to add to mantior.yaml. */
+/** One consumer entry to add to ripplefix.yaml. */
 export interface DiscoveredConsumer {
   repo: string;
   branch: string;
@@ -25,7 +25,7 @@ function consumerKey(repo: string): string {
 }
 
 /**
- * Merge discovered consumers into a mantior.yaml document.
+ * Merge discovered consumers into a ripplefix.yaml document.
  *
  * Existing consumers are matched by normalized owner/name (so ssh URLs, .git
  * suffixes and letter case do not create duplicates) and never rewritten.
@@ -41,11 +41,11 @@ export function mergeDiscoveredConsumers(
     document = load(yamlText);
   } catch (error) {
     throw new Error(
-      'Could not parse mantior.yaml: ' + (error instanceof Error ? error.message : String(error)),
+      'Could not parse ripplefix.yaml: ' + (error instanceof Error ? error.message : String(error)),
     );
   }
   if (!isRecord(document)) {
-    throw new Error('mantior.yaml is not a YAML mapping; add the consumers manually.');
+    throw new Error('ripplefix.yaml is not a YAML mapping; add the consumers manually.');
   }
   const rawConsumers = document.consumers;
   let consumers: unknown[];
@@ -54,7 +54,7 @@ export function mergeDiscoveredConsumers(
   } else if (Array.isArray(rawConsumers)) {
     consumers = [...(rawConsumers as unknown[])];
   } else {
-    throw new Error('mantior.yaml consumers must be a list; add the consumers manually.');
+    throw new Error('ripplefix.yaml consumers must be a list; add the consumers manually.');
   }
   const known = new Set<string>();
   for (const consumer of consumers) {

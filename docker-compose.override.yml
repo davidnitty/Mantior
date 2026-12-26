@@ -2,7 +2,7 @@ version: '3.8'
 
 # Development override: `docker-compose -f docker-compose.yml -f docker-compose.override.yml up`
 services:
-  mantior:
+  ripplefix:
     build:
       context: .
       dockerfile: Dockerfile.dev
@@ -16,7 +16,7 @@ services:
       - LOG_LEVEL=debug
     command: ["dev"]
 
-  mantior-cli:
+  ripplefix-cli:
     environment:
       - NODE_ENV=development
       - LOG_LEVEL=debug

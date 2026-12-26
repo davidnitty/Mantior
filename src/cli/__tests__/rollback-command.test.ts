@@ -13,7 +13,7 @@ import type {
 } from '../../platforms/platform';
 import { SafetyAuditLogger } from '../../safety/audit';
 import { RollbackManager } from '../../safety/rollback';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { rollbackCommand } from '../rollback-command';
 
 const mockGit = {
@@ -66,7 +66,7 @@ function pullInfo(overrides: Partial<PullRequestInfo> = {}): PullRequestInfo {
 
 describe('rollbackCommand', () => {
   let testDir: string;
-  let db: MantiorDatabase;
+  let db: RipplefixDatabase;
   let manager: RollbackManager;
   let scanId: number;
 
@@ -89,7 +89,7 @@ describe('rollbackCommand', () => {
       repo,
       pr_url: 'https://github.com/acme/web/pull/' + prNumber,
       pr_number: prNumber,
-      branch: 'mantior/auto-fix/api-v2',
+      branch: 'ripplefix/auto-fix/api-v2',
       status: 'open',
       created_at: new Date().toISOString(),
       changes: '[]',
@@ -98,8 +98,8 @@ describe('rollbackCommand', () => {
   }
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-rollback-cli-'));
-    db = MantiorDatabase.getInstance(join(testDir, 'test.db'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-rollback-cli-'));
+    db = RipplefixDatabase.getInstance(join(testDir, 'test.db'));
     manager = new RollbackManager(new SafetyAuditLogger(db));
     scanId = seedScan();
 
@@ -163,7 +163,7 @@ describe('rollbackCommand', () => {
     expect(report.closed).toBe(0);
     expect(mockGit.revert).toHaveBeenCalledWith('merge-sha', { '-m': '1', '--no-edit': null });
     expect(openPullRequest).toHaveBeenCalledWith(
-      expect.objectContaining({ headBranch: 'mantior/revert/pr-7', baseBranch: 'main' }),
+      expect.objectContaining({ headBranch: 'ripplefix/revert/pr-7', baseBranch: 'main' }),
     );
   });
 
@@ -216,7 +216,7 @@ describe('rollbackCommand', () => {
       repo: 'https://github.com/acme/web.git',
       pr_url: 'https://github.com/acme/web/pull/9',
       pr_number: 9,
-      branch: 'mantior/auto-fix/api-v3',
+      branch: 'ripplefix/auto-fix/api-v3',
       status: 'open',
       created_at: new Date().toISOString(),
       changes: '[]',

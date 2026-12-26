@@ -14,18 +14,22 @@ const repoRoot = process.cwd();
 const manifest = JSON.parse(
   readFileSync(join(repoRoot, 'package.json'), 'utf-8'),
 ) as PackageManifest;
-const binTarget = manifest.bin?.mantior ?? '';
+const binTarget = manifest.bin?.ripplefix ?? '';
+const legacyBinTarget = manifest.bin?.mantior ?? '';
 
 describe('package manifest', () => {
-  it('declares the mantior binary', () => {
-    expect(manifest.name).toBe('mantior');
+  it('declares the ripplefix binary and keeps the mantior alias', () => {
+    expect(manifest.name).toBe('ripplefix');
     expect(binTarget).toBe('dist/index.js');
+    // Pre-rename installs and scripts still call `mantior`; the alias points at
+    // the same entrypoint and can be removed in a later major release.
+    expect(legacyBinTarget).toBe('dist/index.js');
   });
 
   it('keeps the bin entry valid for npm 11 normalisation', () => {
     // npm 11 drops bin entries whose path starts with ./ and reports
-    // "bin[mantior] script name dist/index.js was invalid and removed",
-    // which would publish a package without the mantior command.
+    // "bin[ripplefix] script name dist/index.js was invalid and removed",
+    // which would publish a package without the ripplefix command.
     expect(binTarget.startsWith('./')).toBe(false);
   });
 

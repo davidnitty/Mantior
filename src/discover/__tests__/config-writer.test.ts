@@ -151,7 +151,7 @@ describe('mergeDiscoveredConsumers', () => {
 
   it('rejects a document it cannot parse', () => {
     expect(() => mergeDiscoveredConsumers('consumers: [unclosed', [addedConsumer()])).toThrow(
-      /Could not parse mantior\.yaml/,
+      /Could not parse ripplefix\.yaml/,
     );
   });
 

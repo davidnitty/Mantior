@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { SafetyAuditLogger } from '../audit';
 import { IdempotencyManager } from '../idempotency';
 
@@ -13,18 +13,18 @@ describe('IdempotencyManager', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-idem-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-idem-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
     jest.useRealTimers();
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const idem = (): IdempotencyManager =>
-    new IdempotencyManager(new SafetyAuditLogger(MantiorDatabase.getInstance(dbPath)));
+    new IdempotencyManager(new SafetyAuditLogger(RipplefixDatabase.getInstance(dbPath)));
 
   it('generates stable keys for the same operation + params', () => {
     const m = idem();

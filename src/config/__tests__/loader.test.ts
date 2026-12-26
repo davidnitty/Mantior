@@ -8,7 +8,7 @@ describe('config/loader', () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-config-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-config-'));
   });
 
   afterEach(() => {
@@ -16,7 +16,7 @@ describe('config/loader', () => {
   });
 
   const writeConfig = (content: string): string => {
-    const path = join(testDir, 'mantior.yaml');
+    const path = join(testDir, 'ripplefix.yaml');
     writeFileSync(path, content, 'utf8');
     return path;
   };
@@ -34,7 +34,7 @@ security:
   github_token: \${GITHUB_TOKEN}
 rules:
   auto_pr: true
-  pr_labels: ["dependencies", "mantior"]
+  pr_labels: ["dependencies", "ripplefix"]
 `;
 
   it('loads a valid config', () => {
@@ -44,7 +44,7 @@ rules:
     expect(config.api.name).toBe('Payment API');
     expect(config.consumers).toHaveLength(1);
     expect(config.rules.auto_pr).toBe(true);
-    expect(config.rules.pr_labels).toEqual(['dependencies', 'mantior']);
+    expect(config.rules.pr_labels).toEqual(['dependencies', 'ripplefix']);
     expect(config.mappings).toHaveLength(0);
   });
 
@@ -65,8 +65,8 @@ consumers:
   });
 
   it('interpolates ${ENV_VAR} from the environment', () => {
-    const original = process.env.MANTIOR_TEST_TOKEN;
-    process.env.MANTIOR_TEST_TOKEN = 'env-token-value';
+    const original = process.env.RIPPLEFIX_TEST_TOKEN;
+    process.env.RIPPLEFIX_TEST_TOKEN = 'env-token-value';
     try {
       const path = writeConfig(`
 api:
@@ -76,15 +76,15 @@ api:
 consumers:
   - repo: "https://github.com/acme/web.git"
 security:
-  github_token: \${MANTIOR_TEST_TOKEN}
+  github_token: \${RIPPLEFIX_TEST_TOKEN}
 `);
       const config = loadConfig(path);
       expect(config.security.github_token).toBe('env-token-value');
     } finally {
       if (original === undefined) {
-        delete process.env.MANTIOR_TEST_TOKEN;
+        delete process.env.RIPPLEFIX_TEST_TOKEN;
       } else {
-        process.env.MANTIOR_TEST_TOKEN = original;
+        process.env.RIPPLEFIX_TEST_TOKEN = original;
       }
     }
   });

@@ -19,7 +19,7 @@ import { ASTWalker, type CallSite } from '../scanner/ast-walker';
 import { RepoCloner } from '../scanner/repo-cloner';
 import type {
   InsertMigrationSite,
-  MantiorDatabase,
+  RipplefixDatabase,
   MigrationPatch,
   MigrationProtocol,
   MigrationRecord,
@@ -55,7 +55,7 @@ import { evaluateHead, evaluateMerge } from './verifier';
 
 /** What the service needs; every collaborator can be replaced in tests. */
 export interface MigrationServiceDependencies {
-  db: MantiorDatabase;
+  db: RipplefixDatabase;
   cloner?: Pick<RepoCloner, 'clone' | 'cloneAt' | 'cleanup' | 'headSha'>;
   walker?: Pick<ASTWalker, 'findCallSites'>;
   graphqlScanner?: Pick<GraphQLClientScanner, 'findCallSites'>;
@@ -66,7 +66,7 @@ export interface MigrationServiceDependencies {
 }
 
 export interface RecordProposalInput {
-  /** The consumer repository URL as written in mantior.yaml. */
+  /** The consumer repository URL as written in ripplefix.yaml. */
   repo: string;
   /** The normalized slug (owner/repo) used to match webhooks. */
   repoSlug: string;
@@ -127,7 +127,7 @@ export interface VerificationReport {
   remaining: SiteSummary[];
   issueUrl?: string;
   detail?: string;
-  /** How recently Mantior could observe the code - separate from the state. */
+  /** How recently Ripplefix could observe the code - separate from the state. */
   observationHealth: ObservationHealth;
   consecutiveFailures: number;
   lastSuccessfulScanAt?: string;
@@ -296,7 +296,7 @@ const HEAD_RECHECK_STATES: readonly MigrationState[] = [
 ];
 
 export class MigrationService {
-  private readonly db: MantiorDatabase;
+  private readonly db: RipplefixDatabase;
   private readonly cloner: Pick<RepoCloner, 'clone' | 'cloneAt' | 'cleanup' | 'headSha'>;
   private readonly walker: Pick<ASTWalker, 'findCallSites'>;
   private readonly graphqlScanner: Pick<GraphQLClientScanner, 'findCallSites'>;
@@ -450,7 +450,7 @@ export class MigrationService {
             await client.commentOnIssue(
               ref,
               shared.issue_number,
-              'Mantior opened another migration pull request for ' +
+              'Ripplefix opened another migration pull request for ' +
                 String(fingerprints.length) +
                 ' overlapping call site(s): ' +
                 input.prUrl,
@@ -574,7 +574,7 @@ export class MigrationService {
       }
     }
 
-    // The merged stage is attained the first time Mantior observes the merge.
+    // The merged stage is attained the first time Ripplefix observes the merge.
     const mergedAt = migration.merged_at ?? timestamp;
     let previousState = migration.state;
     if (migration.merged_at === undefined) {
@@ -695,7 +695,7 @@ export class MigrationService {
     if (present === undefined) {
       // A transient failure says nothing about the code: do not demote the
       // migration and do not touch the tracking Issue. Only a successful scan,
-      // or definitive access loss, may change what Mantior claims to know.
+      // or definitive access loss, may change what Ripplefix claims to know.
       const kind = classifyFailure(scanError);
       const failed = this.recordFailure(base, kind);
       if (kind === 'transient') {
@@ -1249,7 +1249,7 @@ export class MigrationService {
 
   /**
    * Publish the funnel gauges from the database: the current state of every
-   * migration, and - separately - how recently Mantior could observe the
+   * migration, and - separately - how recently Ripplefix could observe the
    * tracked migrations of each repository.
    */
   refreshFunnelMetrics(): void {

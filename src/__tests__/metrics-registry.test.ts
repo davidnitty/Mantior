@@ -23,23 +23,23 @@ describe('metrics registry', () => {
     expect(monitoringRegister).toBe(register);
   });
 
-  it('defines mantior_errors_total exactly once', async () => {
+  it('defines ripplefix_errors_total exactly once', async () => {
     const content = await metricsContent();
     const helpLines = content
       .split('\n')
-      .filter(line => line.startsWith('# HELP mantior_errors_total'));
+      .filter(line => line.startsWith('# HELP ripplefix_errors_total'));
 
-    expect(helpLines).toEqual(['# HELP mantior_errors_total Number of errors encountered']);
+    expect(helpLines).toEqual(['# HELP ripplefix_errors_total Number of errors encountered']);
     expect(content).not.toContain('Total errors by type');
   });
 
-  it('labels mantior_errors_total by module only', async () => {
+  it('labels ripplefix_errors_total by module only', async () => {
     errorsTotal.inc({ module: 'consumer' });
     const content = await metricsContent();
-    const samples = content.split('\n').filter(line => line.startsWith('mantior_errors_total{'));
+    const samples = content.split('\n').filter(line => line.startsWith('ripplefix_errors_total{'));
 
     expect(samples).toHaveLength(1);
-    expect(samples[0]).toMatch(/^mantior_errors_total\{module="consumer"\} \d+$/);
+    expect(samples[0]).toMatch(/^ripplefix_errors_total\{module="consumer"\} \d+$/);
   });
 
   it('exposes every metric family exactly once', async () => {
@@ -60,7 +60,7 @@ describe('metrics registry', () => {
       ]);
 
       expect(helpText(dashboard)).toEqual(helpText(core));
-      expect(helpText(core).get('mantior_errors_total')).toBe('Number of errors encountered');
+      expect(helpText(core).get('ripplefix_errors_total')).toBe('Number of errors encountered');
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
     }
@@ -70,7 +70,7 @@ describe('metrics registry', () => {
     metrics.activeWorkflows.inc();
     const content = await metricsContent();
 
-    expect(content).toContain('mantior_active_workflows');
-    expect(register.getSingleMetric('mantior_active_workflows')).toBe(metrics.activeWorkflows);
+    expect(content).toContain('ripplefix_active_workflows');
+    expect(register.getSingleMetric('ripplefix_active_workflows')).toBe(metrics.activeWorkflows);
   });
 });

@@ -1,7 +1,7 @@
 import type { BreakingChange } from '../diff/engine';
 
 export interface ConfidenceScore {
-  /** 0-100 — how certain Mantior is that the proposed fix is correct. */
+  /** 0-100 — how certain Ripplefix is that the proposed fix is correct. */
   score: number;
   /** Human-readable reasons behind the score (audit trail). */
   factors: string[];

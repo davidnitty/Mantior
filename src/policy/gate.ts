@@ -11,7 +11,7 @@ import type { ChangeSeverity, PolicyAction, PolicyContext, PolicyEngine } from '
  * The decision layer.
  *
  * Three independent sources of truth used to judge every breaking change
- * before Mantior touches a consumer's code:
+ * before Ripplefix touches a consumer's code:
  *
  *  - `PolicyEngine`  — priority-ranked rules (severity, sensitive endpoints,
  *                        low confidence, blast radius) that can deny a change.
@@ -24,7 +24,7 @@ import type { ChangeSeverity, PolicyAction, PolicyContext, PolicyEngine } from '
  * collapses them into one enforceable verdict.
  */
 
-/** What Mantior is allowed to do with a given breaking change. */
+/** What Ripplefix is allowed to do with a given breaking change. */
 export type GateAction =
   'monitor' | 'recommend' | 'simulate' | 'pr_with_approval' | 'auto_execute' | 'manual_required';
 

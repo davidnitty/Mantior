@@ -36,7 +36,7 @@ const target: RollbackTarget = {
   repo: 'https://github.com/acme/web.git',
   prNumber: 42,
   prUrl: 'https://github.com/acme/web/pull/42',
-  branch: 'mantior/auto-fix/api-v2',
+  branch: 'ripplefix/auto-fix/api-v2',
   status: 'open',
 };
 
@@ -69,7 +69,7 @@ function pullInfo(overrides: Partial<PullRequestInfo> = {}): PullRequestInfo {
     mergeSha: 'merge-sha',
     headSha: 'head-sha',
     baseRef: 'main',
-    headRef: 'mantior/auto-fix/api-v2',
+    headRef: 'ripplefix/auto-fix/api-v2',
     headOwner: 'acme',
     headRepo: 'web',
     ...overrides,
@@ -143,7 +143,7 @@ describe('PRReverter', () => {
     const outcome = await reverter.close(target, ref);
 
     expect(setPullRequestState).toHaveBeenCalledWith(ref, 42, 'closed');
-    expect(deleteBranch).toHaveBeenCalledWith(ref, 'mantior/auto-fix/api-v2');
+    expect(deleteBranch).toHaveBeenCalledWith(ref, 'ripplefix/auto-fix/api-v2');
     expect(outcome.action).toBe('closed');
     expect(outcome.detail).toBe('Pull request closed and branch deleted');
   });
@@ -166,17 +166,17 @@ describe('PRReverter', () => {
 
   it('restores a deleted branch at the head commit', async () => {
     const reverter = new PRReverter(clientFor);
-    await reverter.restoreBranch(ref, 'mantior/auto-fix/api-v2', 'head-sha');
+    await reverter.restoreBranch(ref, 'ripplefix/auto-fix/api-v2', 'head-sha');
 
-    expect(createBranch).toHaveBeenCalledWith(ref, 'mantior/auto-fix/api-v2', 'head-sha');
+    expect(createBranch).toHaveBeenCalledWith(ref, 'ripplefix/auto-fix/api-v2', 'head-sha');
   });
 
   it('closes a compensating pull request and its branch', async () => {
     const reverter = new PRReverter(clientFor);
-    await reverter.closeCompensating(ref, 99, 'mantior/revert/pr-42');
+    await reverter.closeCompensating(ref, 99, 'ripplefix/revert/pr-42');
 
     expect(setPullRequestState).toHaveBeenCalledWith(ref, 99, 'closed');
-    expect(deleteBranch).toHaveBeenCalledWith(ref, 'mantior/revert/pr-42');
+    expect(deleteBranch).toHaveBeenCalledWith(ref, 'ripplefix/revert/pr-42');
   });
 
   it('tolerates a compensating branch that is already gone', async () => {
@@ -184,7 +184,7 @@ describe('PRReverter', () => {
     const reverter = new PRReverter(clientFor);
 
     await expect(
-      reverter.closeCompensating(ref, 99, 'mantior/revert/pr-42'),
+      reverter.closeCompensating(ref, 99, 'ripplefix/revert/pr-42'),
     ).resolves.toBeUndefined();
   });
 
@@ -193,13 +193,13 @@ describe('PRReverter', () => {
     const outcome = await reverter.revert(target, ref, 'merge-sha', 'main');
 
     expect(mockGit.revert).toHaveBeenCalledWith('merge-sha', { '-m': '1', '--no-edit': null });
-    expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('mantior/revert/pr-42');
-    expect(mockGit.push).toHaveBeenCalledWith('rollback', 'mantior/revert/pr-42', [
+    expect(mockGit.checkoutLocalBranch).toHaveBeenCalledWith('ripplefix/revert/pr-42');
+    expect(mockGit.push).toHaveBeenCalledWith('rollback', 'ripplefix/revert/pr-42', [
       '--set-upstream',
     ]);
     expect(openPullRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        headBranch: 'mantior/revert/pr-42',
+        headBranch: 'ripplefix/revert/pr-42',
         baseBranch: 'main',
         headOwner: 'acme',
       }),

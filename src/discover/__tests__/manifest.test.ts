@@ -124,7 +124,7 @@ describe('detectManifest', () => {
 
 describe('readRootEntries', () => {
   it('reads root entries and excludes .git', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mantior-manifest-'));
+    const dir = mkdtempSync(join(tmpdir(), 'ripplefix-manifest-'));
     tempDirs.push(dir);
     mkdirSync(join(dir, 'src'));
     mkdirSync(join(dir, '.git'));

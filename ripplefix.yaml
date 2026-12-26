@@ -1,7 +1,7 @@
-# 🛡️ Mantior Configuration
+# 🛡️ Ripplefix Configuration
 # ────────────────────────────
-# This file tells Mantior what to watch, scan, and fix.
-# Create one with: mantior init
+# This file tells Ripplefix what to watch, scan, and fix.
+# Create one with: ripplefix init
 
 api:
   name: "Payment Core API"
@@ -25,7 +25,7 @@ security:
 rules:
   auto_pr: true
   default_reviewer: "@api-team"
-  pr_labels: ["dependencies", "mantior"]
+  pr_labels: ["dependencies", "ripplefix"]
 
 mappings:
   - old_path: "response.body.amount"

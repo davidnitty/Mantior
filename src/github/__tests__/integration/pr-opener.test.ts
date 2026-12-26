@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { MantiorConfig } from '../../../config/loader';
+import type { RipplefixConfig } from '../../../config/loader';
 import { PROpener } from '../../pr-opener';
 
 // Integration tests hit the real GitHub API — run only with a REAL token
@@ -15,7 +15,7 @@ describeIntegration('PROpener Integration', () => {
   let testDir: string;
   let opener: PROpener;
 
-  const config: MantiorConfig = {
+  const config: RipplefixConfig = {
     api: { name: 'Test API', spec: 'spec.yaml', reference_url: 'http://example.com' },
     consumers: [],
     security: { github_token: token },
@@ -25,7 +25,7 @@ describeIntegration('PROpener Integration', () => {
   };
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-test-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-test-'));
     opener = new PROpener(config);
   });
 
@@ -36,9 +36,9 @@ describeIntegration('PROpener Integration', () => {
   it('creates a PR on a test repository', async () => {
     const result = await opener.createPR(
       testDir,
-      'https://github.com/mantior-test/test-repo.git',
+      'https://github.com/ripplefix-test/test-repo.git',
       'main',
-      { 'README.md': '# Updated by Mantior' },
+      { 'README.md': '# Updated by Ripplefix' },
       [
         {
           type: 'property_removed',

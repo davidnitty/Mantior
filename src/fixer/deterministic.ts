@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import type { MantiorConfig } from '../config/loader';
+import type { RipplefixConfig } from '../config/loader';
 import type { BreakingChange } from '../diff/engine';
 import type { SchemaContextProvider } from '../knowledge/schema-context';
 import { logger } from '../logger';
@@ -50,7 +50,7 @@ export class DeterministicFixer {
 
   async applyFixes(
     callSites: CallSite[],
-    config: MantiorConfig,
+    config: RipplefixConfig,
     changes: BreakingChange[],
     schemaProvider?: SchemaContextProvider,
   ): Promise<FixOutcome> {
@@ -174,7 +174,7 @@ export class DeterministicFixer {
   private async attemptLlm(
     site: CallSite,
     content: string,
-    config: MantiorConfig,
+    config: RipplefixConfig,
     complexity: FixComplexity,
     schemaProvider?: SchemaContextProvider,
     changes: BreakingChange[] = [],
@@ -240,7 +240,7 @@ export class DeterministicFixer {
     }
   }
 
-  private consumerLanguageFor(config: MantiorConfig, site: CallSite): string | undefined {
+  private consumerLanguageFor(config: RipplefixConfig, site: CallSite): string | undefined {
     return config.consumers.find(consumer => site.file.includes(consumer.repo))?.language;
   }
 
@@ -251,7 +251,7 @@ export class DeterministicFixer {
   private applyDeterministicFix(
     content: string,
     site: CallSite,
-    config: MantiorConfig,
+    config: RipplefixConfig,
   ): string | null {
     const property = site.change.property ?? '';
     if (property === '') {

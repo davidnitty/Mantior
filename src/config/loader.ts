@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { load as loadYaml } from 'js-yaml';
 
 import { logger } from '../logger';
 
-import { validateConfig, type ParsedMantiorConfig } from './schema';
+import { resolveConfigPath } from './paths';
+import { validateConfig, type ParsedRipplefixConfig } from './schema';
 export type { ValidationStepConfig } from './schema';
 
 // ──────────────────────────────────────────────
@@ -14,11 +14,11 @@ export type { ValidationStepConfig } from './schema';
 // ──────────────────────────────────────────────
 
 /**
- * The Mantior config, as parsed by the loader. The shape is owned by
+ * The Ripplefix config, as parsed by the loader. The shape is owned by
  * `src/config/schema.ts`; this file only deals with YAML, env interpolation,
  * relative-path resolution and stable fingerprints.
  */
-export type MantiorConfig = ParsedMantiorConfig;
+export type RipplefixConfig = ParsedRipplefixConfig;
 
 export class ConfigError extends Error {
   constructor(message: string) {
@@ -55,14 +55,12 @@ function interpolateEnv(value: unknown): unknown {
 }
 
 /**
- * Load and validate mantior.yaml. Relative spec paths resolve against the
+ * Load and validate ripplefix.yaml. Relative spec paths resolve against the
  * config file's directory, so the CLI works from any cwd (fixes the E2E
  * fixture which references specs by absolute path).
  */
-export function loadConfig(
-  configPath = process.env.MANTIOR_CONFIG ?? 'mantior.yaml',
-): MantiorConfig {
-  const absolutePath = resolve(process.cwd(), configPath);
+export function loadConfig(configPath?: string): RipplefixConfig {
+  const absolutePath = resolveConfigPath(configPath);
   if (!existsSync(absolutePath)) {
     throw new ConfigError(`Config file not found: ${absolutePath}`);
   }
@@ -142,7 +140,7 @@ function dirOf(filePath: string): string {
 }
 
 // Re-export for callers that want the logger to know the config resolved.
-export function logConfigSummary(config: MantiorConfig): void {
+export function logConfigSummary(config: RipplefixConfig): void {
   logger.info(
     `Loaded config: api=${config.api.name}, consumers=${config.consumers.length}, mappings=${config.mappings.length}`,
   );

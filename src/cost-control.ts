@@ -1,6 +1,7 @@
+import { readEnvWithLegacy } from './config/paths';
 import { logger } from './logger';
 import { Notifier } from './notifier';
-import { MantiorDatabase } from './state/database';
+import { RipplefixDatabase } from './state/database';
 
 export interface CostConfig {
   /** Maximum LLM cost per scan run in USD. */
@@ -20,13 +21,25 @@ export const DEFAULT_COST_CONFIG: CostConfig = {
   alertThreshold: 0.8,
 };
 
-/** Build cost caps from env with sane defaults (MANTIOR_MAX_COST_*). */
+/** Build cost caps from env with sane defaults (RIPPLEFIX_MAX_COST_*). */
 export function costConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CostConfig {
   return {
-    maxCostPerScan: envNumber(env.MANTIOR_MAX_COST_PER_SCAN, DEFAULT_COST_CONFIG.maxCostPerScan),
-    maxCostPerDay: envNumber(env.MANTIOR_MAX_COST_PER_DAY, DEFAULT_COST_CONFIG.maxCostPerDay),
-    maxCostPerMonth: envNumber(env.MANTIOR_MAX_COST_PER_MONTH, DEFAULT_COST_CONFIG.maxCostPerMonth),
-    alertThreshold: envNumber(env.MANTIOR_COST_ALERT_THRESHOLD, DEFAULT_COST_CONFIG.alertThreshold),
+    maxCostPerScan: envNumber(
+      readEnvWithLegacy('RIPPLEFIX_MAX_COST_PER_SCAN', 'MANTIOR_MAX_COST_PER_SCAN', env),
+      DEFAULT_COST_CONFIG.maxCostPerScan,
+    ),
+    maxCostPerDay: envNumber(
+      readEnvWithLegacy('RIPPLEFIX_MAX_COST_PER_DAY', 'MANTIOR_MAX_COST_PER_DAY', env),
+      DEFAULT_COST_CONFIG.maxCostPerDay,
+    ),
+    maxCostPerMonth: envNumber(
+      readEnvWithLegacy('RIPPLEFIX_MAX_COST_PER_MONTH', 'MANTIOR_MAX_COST_PER_MONTH', env),
+      DEFAULT_COST_CONFIG.maxCostPerMonth,
+    ),
+    alertThreshold: envNumber(
+      readEnvWithLegacy('RIPPLEFIX_COST_ALERT_THRESHOLD', 'MANTIOR_COST_ALERT_THRESHOLD', env),
+      DEFAULT_COST_CONFIG.alertThreshold,
+    ),
   };
 }
 
@@ -47,13 +60,13 @@ export interface LLMTokens {
  */
 export class CostController {
   private readonly config: CostConfig;
-  private readonly db: MantiorDatabase;
+  private readonly db: RipplefixDatabase;
   private readonly notifier: Notifier;
   private scanCost = 0;
 
   constructor(
     config: Partial<CostConfig> = {},
-    db = MantiorDatabase.getInstance(),
+    db = RipplefixDatabase.getInstance(),
     notifier = new Notifier(),
   ) {
     this.config = { ...DEFAULT_COST_CONFIG, ...config };
@@ -128,7 +141,7 @@ export class CostController {
         'Cost threshold approaching',
       );
       await this.notifier.notify({
-        text: `⚠️ Mantior LLM cost at ${percent}% of the daily limit ($${todayCost.toFixed(2)} / $${dailyLimit.toFixed(2)}).`,
+        text: `⚠️ Ripplefix LLM cost at ${percent}% of the daily limit ($${todayCost.toFixed(2)} / $${dailyLimit.toFixed(2)}).`,
         fields: { todayCost: `$${todayCost.toFixed(2)}`, dailyLimit: `$${dailyLimit.toFixed(2)}` },
       });
     }

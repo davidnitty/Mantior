@@ -127,7 +127,7 @@ describe('discoverOrganization', () => {
         'https://x-access-token:secret-token@github.com/' + ref.fullPath + '.git',
     );
     clone.mockImplementation(async (url: string) => {
-      const dir = mkdtempSync(join(tmpdir(), 'mantior-discover-'));
+      const dir = mkdtempSync(join(tmpdir(), 'ripplefix-discover-'));
       dirs.push(dir);
       const match = /acme\/([^/]+)\.git$/.exec(url);
       const name = match?.[1] ?? 'unknown';
@@ -584,7 +584,7 @@ describe('discoverOrganization', () => {
           'fatal: unable to access https://x-access-token:secret-token@github.com/acme/web.git: 403',
         );
       }
-      const dir = mkdtempSync(join(tmpdir(), 'mantior-discover-'));
+      const dir = mkdtempSync(join(tmpdir(), 'ripplefix-discover-'));
       dirs.push(dir);
       writeFileSync(join(dir, 'requirements.txt'), '');
       return dir;
@@ -626,7 +626,7 @@ describe('discoverOrganization', () => {
     clone.mockImplementation(async () => {
       const dir = join(
         tmpdir(),
-        'mantior-discover-missing-' + String(Date.now()) + '-' + String(Math.random()),
+        'ripplefix-discover-missing-' + String(Date.now()) + '-' + String(Math.random()),
       );
       dirs.push(dir);
       return dir;

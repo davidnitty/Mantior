@@ -1,7 +1,7 @@
 /**
  * The platform seam.
  *
- * Everything Mantior does on a code-hosting platform goes through this
+ * Everything Ripplefix does on a code-hosting platform goes through this
  * interface: opening pull requests, inspecting them, closing them, pushing
  * branches, labels and reviewers. The GitHub implementation came first;
  * GitLab, Bitbucket and Azure DevOps plug into the same contract.
@@ -107,7 +107,7 @@ export type PlatformClientFactory = (ref: RepoRef) => PlatformClient;
 export type CIResult = 'success' | 'failure' | 'unsupported';
 
 /**
- * What Mantior needs from a code-hosting platform.
+ * What Ripplefix needs from a code-hosting platform.
  *
  * Implementations are stateless with respect to the repository they act on:
  * every call names the repository it means, so one client can serve a whole
@@ -149,7 +149,7 @@ export interface PlatformClient {
   waitForCI(ref: RepoRef, number: number): Promise<CIResult>;
   /**
    * Optional Issue lifecycle. GitHub implements these today; a platform
-   * without them simply keeps the migration lifecycle in Mantior's database.
+   * without them simply keeps the migration lifecycle in Ripplefix's database.
    */
   createIssue?(input: CreateIssueInput): Promise<IssueInfo>;
   commentOnIssue?(ref: RepoRef, number: number, body: string): Promise<void>;
@@ -161,7 +161,7 @@ export interface PlatformClient {
   listOrganizationRepositories?(org: string): Promise<OrganizationRepository[]>;
 }
 
-/** The read-only platform surface mantior discover --org needs. */
+/** The read-only platform surface ripplefix discover --org needs. */
 export interface OrganizationDiscoveryClient {
   listOrganizationRepositories(org: string): Promise<OrganizationRepository[]>;
   authenticatedRemoteUrl(ref: RepoRef, owner: string): string;

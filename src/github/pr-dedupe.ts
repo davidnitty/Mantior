@@ -11,7 +11,7 @@ const STALE_DAYS = 7;
 
 /**
  * Idempotency guard for PR creation: skips when a PR from the same branch is
- * already open, and closes Mantior PRs that have been sitting unmerged too
+ * already open, and closes Ripplefix PRs that have been sitting unmerged too
  * long (they get re-created fresh on the next scan once they go stale).
  */
 export class PRDeduplicator {
@@ -23,7 +23,7 @@ export class PRDeduplicator {
       const pulls = await client.listOpenPullRequests(ref, branchName || undefined);
       const match = branchName
         ? pulls[0]
-        : pulls.find(pull => (pull.title ?? '').includes('Mantior'));
+        : pulls.find(pull => (pull.title ?? '').includes('Ripplefix'));
       if (match) {
         return { exists: true, prNumber: match.number, prUrl: match.url };
       }

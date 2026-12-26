@@ -188,7 +188,7 @@ export class LLMFallback {
         : '## Target API Schema\n' + renderSchemaContext(context.schema) + '\n';
 
     return `
-You are an expert API migration assistant for Mantior.
+You are an expert API migration assistant for Ripplefix.
 
 ## Task
 Fix the breaking API change in the code below.
@@ -239,7 +239,7 @@ Return JSON:
           {
             role: 'system',
             content:
-              'You are Mantior, an AI agent that fixes breaking API changes in consumer codebases. You are precise, careful, and always preserve existing functionality.',
+              'You are Ripplefix, an AI agent that fixes breaking API changes in consumer codebases. You are precise, careful, and always preserve existing functionality.',
           },
           { role: 'user', content: prompt },
         ],

@@ -131,7 +131,7 @@ export class GitHubClient implements PlatformClient {
     const baseUrl = githubApiBaseUrl(options.baseUrl);
     this.octokit = new Octokit({
       auth: options.token,
-      userAgent: 'Mantior/1.0',
+      userAgent: 'Ripplefix/1.0',
       ...(baseUrl ? { baseUrl } : {}),
     });
     this.ciTimeoutMs = options.ciTimeoutMs ?? DEFAULT_CI_TIMEOUT_MS;

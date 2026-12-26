@@ -9,7 +9,7 @@ import { AuditLogger } from '../audit/logger';
 import { AutonomyLevel, AutonomyManager } from '../autonomy/levels';
 import { Orchestrator } from '../orchestrator';
 import { ApprovalManager } from '../safety/approvals';
-import { MantiorDatabase } from '../state/database';
+import { RipplefixDatabase } from '../state/database';
 
 const SPEC_V1 = [
   'openapi: 3.0.0',
@@ -58,7 +58,7 @@ describe('Orchestrator runbook wiring', () => {
   let configPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-runbook-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-runbook-'));
     dbPath = join(testDir, 'test.db');
     consumerRepo = mkdtempSync(join(testDir, 'consumer-'));
     git(consumerRepo, ['init', '--quiet', '--initial-branch=main']);
@@ -71,7 +71,7 @@ describe('Orchestrator runbook wiring', () => {
     writeFileSync(specV1, SPEC_V1);
     writeFileSync(specV2, SPEC_V2);
 
-    configPath = join(testDir, 'mantior.yaml');
+    configPath = join(testDir, 'ripplefix.yaml');
     writeFileSync(
       configPath,
       [
@@ -96,12 +96,12 @@ describe('Orchestrator runbook wiring', () => {
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   it('records the breaking-change runbook in the audit trail', async () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const audit = new AuditLogger(db);
     const orchestrator = new Orchestrator(undefined, {
       db,

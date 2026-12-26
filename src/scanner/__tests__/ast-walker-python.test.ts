@@ -26,7 +26,7 @@ describeIfPython('PythonASTWalker', () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = join(tmpdir(), 'mantior-python-test');
+    testDir = join(tmpdir(), 'ripplefix-python-test');
     mkdirSync(testDir, { recursive: true });
   });
 

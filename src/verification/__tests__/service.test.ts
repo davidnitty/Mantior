@@ -8,7 +8,7 @@ import type { BreakingChange } from '../../diff/engine';
 import { metricsContent } from '../../metrics';
 import type { PlatformClient, RepoRef } from '../../platforms/platform';
 import type { CallSite } from '../../scanner/ast-walker';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import {
   MigrationService,
   classifyFailure,
@@ -71,9 +71,9 @@ function makeClient(): {
   let nextIssue = 100;
   const client: PlatformClient = {
     platform: 'github',
-    getAuthenticatedUser: async () => 'mantior-bot',
+    getAuthenticatedUser: async () => 'ripplefix-bot',
     canPushDirectly: async () => true,
-    ensureFork: async () => 'mantior-bot',
+    ensureFork: async () => 'ripplefix-bot',
     authenticatedRemoteUrl: (ref: RepoRef) =>
       'https://x-access-token:secret@github.com/' + ref.fullPath + '.git',
     openPullRequest: async () => ({ number: 1, url: 'https://example.test/pr/1' }),
@@ -131,7 +131,7 @@ interface Harness {
   clock: { value: Date };
 }
 
-const CLONE_ROOT = '/tmp/mantior-clone';
+const CLONE_ROOT = '/tmp/ripplefix-clone';
 const HEAD_SHA = 'head-sha-1111111111';
 const ACCESS_LOST_CLONE_ERROR =
   "fatal: unable to access 'https://github.com/acme/web.git/': The requested URL returned error: 403";
@@ -139,7 +139,7 @@ const TRANSIENT_CLONE_ERROR =
   "fatal: unable to access 'https://github.com/acme/web.git/': The requested URL returned error: 502";
 
 function createHarness(
-  db: MantiorDatabase,
+  db: RipplefixDatabase,
   options: { clientFor?: () => PlatformClient } = {},
 ): Harness {
   const client = makeClient();
@@ -205,7 +205,7 @@ async function propose(
     protocol: 'rest',
     prNumber,
     prUrl: 'https://github.com/' + slug + '/pull/' + String(prNumber),
-    branch: 'mantior/fix',
+    branch: 'ripplefix/fix',
     baseBranch: 'main',
     repoRoot: options.repoRoot ?? '/repo',
     changes: options.changes ?? [baseChange()],
@@ -229,11 +229,11 @@ async function metricValue(name: string, label: string): Promise<number> {
 
 describe('MigrationService', () => {
   let testDir: string;
-  let db: MantiorDatabase;
+  let db: RipplefixDatabase;
 
   beforeAll(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-migrations-'));
-    db = MantiorDatabase.getInstance(join(testDir, 'test.db'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-migrations-'));
+    db = RipplefixDatabase.getInstance(join(testDir, 'test.db'));
   });
 
   afterAll(() => {
@@ -244,7 +244,7 @@ describe('MigrationService', () => {
   it('records the migration intent, fingerprints the sites and opens one tracking Issue', async () => {
     const h = createHarness(db);
     const change = baseChange();
-    const before = await metricValue('mantior_migration_tax_hours_total', 'state="proposed"');
+    const before = await metricValue('ripplefix_migration_tax_hours_total', 'state="proposed"');
 
     const result = await propose(h, 'acme/web-record', {
       callSites: twoSites('/repo', change),
@@ -276,7 +276,7 @@ describe('MigrationService', () => {
     expect(body).toContain('src/a.ts');
     expect(body).not.toContain('src/b.ts');
 
-    const after = await metricValue('mantior_migration_tax_hours_total', 'state="proposed"');
+    const after = await metricValue('ripplefix_migration_tax_hours_total', 'state="proposed"');
     expect(after - before).toBe(4);
   });
 
@@ -287,7 +287,7 @@ describe('MigrationService', () => {
       callSites: twoSites('/repo', change),
       changes: [change],
     });
-    const hours = await metricValue('mantior_migration_tax_hours_total', 'state="proposed"');
+    const hours = await metricValue('ripplefix_migration_tax_hours_total', 'state="proposed"');
 
     const second = await propose(h, 'acme/web-idempotent', {
       callSites: twoSites('/repo', change),
@@ -299,7 +299,9 @@ describe('MigrationService', () => {
     expect(second.migrationId).toBe(first.migrationId);
     expect(h.client.state.createdIssues).toHaveLength(1);
     expect(db.getMigrationSites(first.migrationId)).toHaveLength(2);
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="proposed"')).toBe(hours);
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="proposed"')).toBe(
+      hours,
+    );
   });
 
   it('collapses duplicate fingerprints and keeps the strongest state', async () => {
@@ -359,7 +361,7 @@ describe('MigrationService', () => {
       fixedFiles: ['src/a.ts'],
       changes: [change],
     });
-    const mergedBefore = await metricValue('mantior_migration_tax_hours_total', 'state="merged"');
+    const mergedBefore = await metricValue('ripplefix_migration_tax_hours_total', 'state="merged"');
     db.updateMigration(proposedResult.migrationId, {
       state: 'merged_unverified',
       merged_at: '2026-03-01T00:00:00.000Z',
@@ -374,7 +376,7 @@ describe('MigrationService', () => {
     const report = await h.service.verifyMerged('acme/web-resume', 7, 'merge-sha-r');
 
     expect(report?.state).toBe('verified');
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="merged"')).toBe(
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="merged"')).toBe(
       mergedBefore,
     );
   });
@@ -386,9 +388,9 @@ describe('MigrationService', () => {
       callSites: twoSites('/repo', change),
       changes: [change],
     });
-    const mergedBefore = await metricValue('mantior_migration_tax_hours_total', 'state="merged"');
+    const mergedBefore = await metricValue('ripplefix_migration_tax_hours_total', 'state="merged"');
     const verifiedBefore = await metricValue(
-      'mantior_migration_tax_hours_total',
+      'ripplefix_migration_tax_hours_total',
       'state="verified"',
     );
     h.flags.scan = () => [];
@@ -416,10 +418,11 @@ describe('MigrationService', () => {
     expect(h.client.state.issueStates).toContainEqual({ number: 100, state: 'closed' });
 
     expect(
-      (await metricValue('mantior_migration_tax_hours_total', 'state="merged"')) - mergedBefore,
+      (await metricValue('ripplefix_migration_tax_hours_total', 'state="merged"')) - mergedBefore,
     ).toBe(4);
     expect(
-      (await metricValue('mantior_migration_tax_hours_total', 'state="verified"')) - verifiedBefore,
+      (await metricValue('ripplefix_migration_tax_hours_total', 'state="verified"')) -
+        verifiedBefore,
     ).toBe(4);
   });
 
@@ -431,7 +434,7 @@ describe('MigrationService', () => {
       changes: [change],
     });
     const verifiedBefore = await metricValue(
-      'mantior_migration_tax_hours_total',
+      'ripplefix_migration_tax_hours_total',
       'state="verified"',
     );
     h.flags.scan = dir => [siteAt(dir, 'src/b.ts', 20, change, 'getCustomer')];
@@ -451,7 +454,7 @@ describe('MigrationService', () => {
     expect(comment).toContain('Partial');
     expect(comment).toContain('src/b.ts');
     expect(h.client.state.issueStates).toContainEqual({ number: 100, state: 'open' });
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="verified"')).toBe(
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="verified"')).toBe(
       verifiedBefore,
     );
   });
@@ -482,7 +485,7 @@ describe('MigrationService', () => {
       changes: [change],
     });
     const verifiedBefore = await metricValue(
-      'mantior_migration_tax_hours_total',
+      'ripplefix_migration_tax_hours_total',
       'state="verified"',
     );
     h.flags.failCloneAt = true;
@@ -503,7 +506,7 @@ describe('MigrationService', () => {
     const comment = h.client.state.comments[0]?.body ?? '';
     expect(comment).toContain('Unverifiable');
     expect(comment).toContain('Silence is not success');
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="verified"')).toBe(
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="verified"')).toBe(
       verifiedBefore,
     );
   });
@@ -535,7 +538,10 @@ describe('MigrationService', () => {
     });
     h.flags.scan = () => [];
     await h.service.verifyMerged('acme/web-head', 7, 'merge-sha-h');
-    const verifiedOnce = await metricValue('mantior_migration_tax_hours_total', 'state="verified"');
+    const verifiedOnce = await metricValue(
+      'ripplefix_migration_tax_hours_total',
+      'state="verified"',
+    );
 
     h.flags.scan = dir => [siteAt(dir, 'src/a.ts', 55, change, 'listCustomers')];
     const regressed = await h.service.verifyHead('acme/web-head');
@@ -556,7 +562,7 @@ describe('MigrationService', () => {
       number: 100,
       state: 'closed',
     });
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="verified"')).toBe(
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="verified"')).toBe(
       verifiedOnce,
     );
   });
@@ -611,9 +617,9 @@ describe('MigrationService', () => {
       callSites: twoSites('/repo', change),
       changes: [change],
     });
-    const mergedBefore = await metricValue('mantior_migration_tax_hours_total', 'state="merged"');
+    const mergedBefore = await metricValue('ripplefix_migration_tax_hours_total', 'state="merged"');
     const verifiedBefore = await metricValue(
-      'mantior_migration_tax_hours_total',
+      'ripplefix_migration_tax_hours_total',
       'state="verified"',
     );
 
@@ -628,10 +634,10 @@ describe('MigrationService', () => {
     );
     expect(h.client.state.comments.some(item => item.body.includes('Abandoned'))).toBe(true);
     expect(h.client.state.issueStates).toContainEqual({ number: 100, state: 'closed' });
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="merged"')).toBe(
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="merged"')).toBe(
       mergedBefore,
     );
-    expect(await metricValue('mantior_migration_tax_hours_total', 'state="verified"')).toBe(
+    expect(await metricValue('ripplefix_migration_tax_hours_total', 'state="verified"')).toBe(
       verifiedBefore,
     );
   });
@@ -744,7 +750,7 @@ describe('MigrationService', () => {
     h.service.refreshFunnelMetrics();
 
     const content = await metricsContent();
-    expect(content).toContain('mantior_migration_funnel_count{state="merged"}');
+    expect(content).toContain('ripplefix_migration_funnel_count{state="merged"}');
     expect(content).not.toContain('state="merged_unverified"');
   });
 
@@ -793,7 +799,7 @@ describe('MigrationService', () => {
     expect(db.getMigrationByPr(slug, 7)?.observation_health).toBe('stale');
     expect(
       await metricValue(
-        'mantior_verification_observation_health',
+        'ripplefix_verification_observation_health',
         'repo="' + slug + '",state="stale"',
       ),
     ).toBe(1);
@@ -811,19 +817,19 @@ describe('MigrationService', () => {
     ).toHaveLength(0);
     expect(
       await metricValue(
-        'mantior_verification_observation_health',
+        'ripplefix_verification_observation_health',
         'repo="' + slug + '",state="fresh"',
       ),
     ).toBe(0);
     expect(
       await metricValue(
-        'mantior_verification_observation_health',
+        'ripplefix_verification_observation_health',
         'repo="' + slug + '",state="unreachable"',
       ),
     ).toBe(1);
     expect(
       await metricValue(
-        'mantior_verification_last_success_timestamp_seconds',
+        'ripplefix_verification_last_success_timestamp_seconds',
         'repo="' + slug + '"',
       ),
     ).toBe(Math.floor(Date.parse('2026-03-01T12:00:00.000Z') / 1000));
@@ -843,13 +849,13 @@ describe('MigrationService', () => {
     expect(h.client.state.comments).toHaveLength(commentsAfterVerify);
     expect(
       await metricValue(
-        'mantior_verification_observation_health',
+        'ripplefix_verification_observation_health',
         'repo="' + slug + '",state="fresh"',
       ),
     ).toBe(1);
     expect(
       await metricValue(
-        'mantior_verification_last_success_timestamp_seconds',
+        'ripplefix_verification_last_success_timestamp_seconds',
         'repo="' + slug + '"',
       ),
     ).toBe(Math.floor(Date.parse('2026-03-01T12:10:00.000Z') / 1000));

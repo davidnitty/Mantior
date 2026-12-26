@@ -1,9 +1,9 @@
 /* eslint-disable jest/no-conditional-expect */
 import { describe, expect, it } from '@jest/globals';
 
-import { MantiorConfigSchema, validateConfig } from '../schema';
+import { RipplefixConfigSchema, validateConfig } from '../schema';
 
-describe('MantiorConfigSchema', () => {
+describe('RipplefixConfigSchema', () => {
   it('rejects a missing api block', () => {
     const result = validateConfig({});
     expect(result.ok).toBe(false);
@@ -31,7 +31,7 @@ describe('MantiorConfigSchema', () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.config.rules.auto_pr).toBe(true);
-      expect(result.config.rules.pr_labels).toEqual(['dependencies', 'mantior']);
+      expect(result.config.rules.pr_labels).toEqual(['dependencies', 'ripplefix']);
       expect(result.config.consumers).toEqual([]);
       expect(result.config.mappings).toEqual([]);
       expect(result.config.security).toEqual({});
@@ -74,7 +74,7 @@ describe('MantiorConfigSchema', () => {
   });
 
   it('exposes the schema as a frozen reference', () => {
-    expect(typeof MantiorConfigSchema.parse).toBe('function');
+    expect(typeof RipplefixConfigSchema.parse).toBe('function');
   });
 });
 

@@ -1,20 +1,28 @@
 #!/usr/bin/env node
 /**
- * Reset the mantior-labs fixture organization to its documented seed state.
+ * Reset the ripplefix-labs fixture organization to its documented seed state.
  *
  * Usage: GITHUB_TOKEN=... node scripts/reset-fixture-org.mjs [--dry-run] [--force]
  * Token: classic 'repo' scope (or equivalent) with write access to the three
- * fixture repositories. MANTIOR_FIXTURE_ORG overrides the organization name and
- * requires --force for any organization other than mantior-labs.
+ * fixture repositories. RIPPLEFIX_FIXTURE_ORG overrides the organization name
+ * (the pre-rename MANTIOR_FIXTURE_ORG is still accepted with a warning).
+ * ripplefix-labs and its pre-rename name mantior-labs are accepted without
+ * --force; any other organization requires it.
  *
  * Restores every seed file, removes the temporary size-probe file, closes
- * open [Mantior] tracking Issues and migration PRs, and deletes leftover
- * mantior/auto-fix-* branches. Merged PRs and closed Issues stay as history.
+ * open [Ripplefix] (or legacy [Mantior]) tracking Issues and migration PRs,
+ * and deletes leftover ripplefix/auto-fix-* (or legacy mantior/auto-fix-*)
+ * branches. Merged PRs and closed Issues stay as history.
  * See docs/fixture-org.md.
  */
 const API = 'https://api.github.com';
 const TOKEN = process.env.GITHUB_TOKEN ?? '';
-const ORG = process.env.MANTIOR_FIXTURE_ORG ?? 'mantior-labs';
+const KNOWN_ORGS = new Set(['ripplefix-labs', 'mantior-labs']);
+const LEGACY_ORG = 'mantior-labs';
+if (process.env.RIPPLEFIX_FIXTURE_ORG === undefined && process.env.MANTIOR_FIXTURE_ORG) {
+  console.warn('MANTIOR_FIXTURE_ORG is deprecated; use RIPPLEFIX_FIXTURE_ORG instead.');
+}
+const ORG = process.env.RIPPLEFIX_FIXTURE_ORG ?? process.env.MANTIOR_FIXTURE_ORG ?? 'ripplefix-labs';
 const DRY_RUN = process.argv.includes('--dry-run');
 const FORCE = process.argv.includes('--force');
 
@@ -23,11 +31,14 @@ if (TOKEN === '') {
   process.exit(1);
 }
 
-if (ORG !== 'mantior-labs' && !FORCE) {
+if (!KNOWN_ORGS.has(ORG) && !FORCE) {
   console.error(
-    'Refusing to reset ' + ORG + ': mantior-labs is the documented fixture organization. Pass --force to reset another organization.'
+    'Refusing to reset ' + ORG + ': ripplefix-labs is the documented fixture organization (legacy mantior-labs is also accepted). Pass --force to reset another organization.'
   );
   process.exit(1);
+}
+if (ORG === LEGACY_ORG) {
+  console.warn('mantior-labs is the legacy fixture organization name; rename the organization to ripplefix-labs.');
 }
 
 const SEEDS = {
@@ -48,8 +59,8 @@ const SEEDS = {
 `,
     'README.md': `# web-checkout
 
-Live fixture for mantior discover and the verification loop (TypeScript consumer).
-Seed state and reset instructions live in docs/fixture-org.md in the Mantior repository.
+Live fixture for ripplefix discover and the verification loop (TypeScript consumer).
+Seed state and reset instructions live in docs/fixture-org.md in the Ripplefix repository.
 `,
     'src/client.ts': `export interface User {
   id: string;
@@ -75,14 +86,14 @@ export function extractEmail(response: { data: User }): string {
   'docs-portal': {
     'README.md': `# docs-portal
 
-Live fixture for mantior discover --org mantior-labs (documentation only, no root manifest):
+Live fixture for ripplefix discover --org ripplefix-labs (documentation only, no root manifest):
 scanned with the regex fallback and reported language: unknown, confidence: low, clean.
 `,
   },
   'static-site': {
     'README.md': `# static-site
 
-Live fixture for mantior discover --org mantior-labs (manifest-less JavaScript site):
+Live fixture for ripplefix discover --org ripplefix-labs (manifest-less JavaScript site):
 scanned with the regex fallback and reported language: unknown, scanner: regex,
 confidence: low, with low-confidence call sites offered as consumers.
 `,
@@ -113,7 +124,7 @@ async function request(method, path, options) {
         Authorization: 'Bearer ' + TOKEN,
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
-        'User-Agent': 'mantior-fixture-reset',
+        'User-Agent': 'ripplefix-fixture-reset',
       };
       if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
@@ -215,10 +226,11 @@ async function removeFile(repo, filePath) {
   }
 }
 
-async function closeMantiorIssues(repo) {
+async function closeRipplefixIssues(repo) {
   const issues = await request('GET', '/repos/' + ORG + '/' + repo + '/issues?state=open&per_page=100');
   for (const issue of Array.isArray(issues) ? issues : []) {
-    if (issue.pull_request || !String(issue.title).startsWith('[Mantior]')) {
+    const title = String(issue.title);
+    if (issue.pull_request || !(title.startsWith('[Ripplefix]') || title.startsWith('[Mantior]'))) {
       continue;
     }
     console.log((DRY_RUN ? 'would close ' : 'closing ') + 'Issue #' + issue.number + ' ' + issue.title);
@@ -226,7 +238,7 @@ async function closeMantiorIssues(repo) {
       continue;
     }
     await request('POST', '/repos/' + ORG + '/' + repo + '/issues/' + issue.number + '/comments', {
-      body: { body: 'Closed as part of the mantior-labs fixture reset.' },
+      body: { body: 'Closed as part of the ' + ORG + ' fixture reset.' },
     });
     await request('PATCH', '/repos/' + ORG + '/' + repo + '/issues/' + issue.number, {
       body: { state: 'closed', state_reason: 'completed' },
@@ -234,11 +246,16 @@ async function closeMantiorIssues(repo) {
   }
 }
 
-async function closeMantiorPullRequests(repo) {
+async function closeRipplefixPullRequests(repo) {
   const pulls = await request('GET', '/repos/' + ORG + '/' + repo + '/pulls?state=open&per_page=100');
   for (const pull of Array.isArray(pulls) ? pulls : []) {
     const branch = String(pull.head && pull.head.ref);
-    const isFixtureOffer = String(pull.title).includes('[Mantior]') || branch.startsWith('mantior/auto-fix-');
+    const title = String(pull.title);
+    const isFixtureOffer =
+      title.includes('[Ripplefix]') ||
+      title.includes('[Mantior]') ||
+      branch.startsWith('ripplefix/auto-fix-') ||
+      branch.startsWith('mantior/auto-fix-');
     if (!isFixtureOffer) {
       continue;
     }
@@ -248,16 +265,18 @@ async function closeMantiorPullRequests(repo) {
     }
     await request('PATCH', '/repos/' + ORG + '/' + repo + '/pulls/' + pull.number, { body: { state: 'closed' } });
   }
-  const refs = await request('GET', '/repos/' + ORG + '/' + repo + '/git/matching-refs/heads/mantior/auto-fix-', { allow404: true });
-  for (const ref of Array.isArray(refs) ? refs : []) {
-    const branch = String(ref.ref).split('refs/heads/').pop();
-    console.log((DRY_RUN ? 'would delete ' : 'deleting ') + 'branch ' + branch);
-    if (!DRY_RUN) {
-      try {
-        await request('DELETE', '/repos/' + ORG + '/' + repo + '/git/refs/heads/' + branch, { allow404: true });
-      } catch (error) {
-        if (!(error && (error.status === 404 || error.status === 422))) {
-          throw error;
+  for (const prefix of ['ripplefix/auto-fix-', 'mantior/auto-fix-']) {
+    const refs = await request('GET', '/repos/' + ORG + '/' + repo + '/git/matching-refs/heads/' + prefix, { allow404: true });
+    for (const ref of Array.isArray(refs) ? refs : []) {
+      const branch = String(ref.ref).split('refs/heads/').pop();
+      console.log((DRY_RUN ? 'would delete ' : 'deleting ') + 'branch ' + branch);
+      if (!DRY_RUN) {
+        try {
+          await request('DELETE', '/repos/' + ORG + '/' + repo + '/git/refs/heads/' + branch, { allow404: true });
+        } catch (error) {
+          if (!(error && (error.status === 404 || error.status === 422))) {
+            throw error;
+          }
         }
       }
     }
@@ -272,8 +291,8 @@ async function main() {
     for (const filePath of DELETE_PATHS[repo] ?? []) {
       await removeFile(repo, filePath);
     }
-    await closeMantiorPullRequests(repo);
-    await closeMantiorIssues(repo);
+    await closeRipplefixPullRequests(repo);
+    await closeRipplefixIssues(repo);
   }
   console.log(DRY_RUN ? 'dry run complete: nothing was written' : 'fixture organization ' + ORG + ' reset complete');
 }

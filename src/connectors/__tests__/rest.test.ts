@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import axios from 'axios';
 
 import { AuditLogger } from '../../audit/logger';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { RESTConnector } from '../rest';
 
 jest.mock('axios');
@@ -18,13 +18,13 @@ describe('RESTConnector', () => {
   const request = jest.fn<(config: Record<string, unknown>) => Promise<unknown>>();
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-rest-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-rest-'));
     dbPath = join(testDir, 'test.db');
     mockedAxios.create.mockReturnValue({ request } as never);
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
     jest.clearAllMocks();
   });
@@ -32,7 +32,7 @@ describe('RESTConnector', () => {
   const connector = (retries = 3): RESTConnector =>
     new RESTConnector(
       { name: 'spec', type: 'rest', timeout: 1000, retries },
-      new AuditLogger(MantiorDatabase.getInstance(dbPath)),
+      new AuditLogger(RipplefixDatabase.getInstance(dbPath)),
     );
 
   it('retries a transient server error and succeeds', async () => {
@@ -58,7 +58,7 @@ describe('RESTConnector', () => {
 
     await expect(connector(2).getText('https://example.com/spec.yaml')).rejects.toThrow('HTTP 503');
 
-    const failures = new AuditLogger(MantiorDatabase.getInstance(dbPath)).search({
+    const failures = new AuditLogger(RipplefixDatabase.getInstance(dbPath)).search({
       action: 'connector_failure',
     });
     expect(failures).toHaveLength(1);

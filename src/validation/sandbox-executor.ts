@@ -109,7 +109,7 @@ export class SandboxExecutor {
   }
 
   /**
-   * True when Mantior is running inside a container. In v1 the same
+   * True when Ripplefix is running inside a container. In v1 the same
    * child-process restriction is applied either way; orchestrating consumer
    * containers with `--network=none` is the Phase-3b hardening.
    */

@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { load as loadYaml } from 'js-yaml';
 
 import { logger } from '../logger';
 
-import { validateConfig, type ConfigSchemaError, type ParsedMantiorConfig } from './schema';
+import { resolveConfigPath } from './paths';
+import { validateConfig, type ConfigSchemaError, type ParsedRipplefixConfig } from './schema';
 
 /**
  * One watch event payload. Carries the path, the parsed config (when the
@@ -14,7 +14,7 @@ import { validateConfig, type ConfigSchemaError, type ParsedMantiorConfig } from
  */
 export interface ConfigWatchEvent {
   path: string;
-  config: ParsedMantiorConfig | null;
+  config: ParsedRipplefixConfig | null;
   errors: ConfigSchemaError[];
   /** True when this event represents a successful reload. */
   applied: boolean;
@@ -27,7 +27,7 @@ export interface ConfigWatchEvent {
 export type ConfigWatcherStopReason = 'stopped' | 'file_missing' | 'error';
 
 export interface ConfigWatcherOptions {
-  /** Path to the config file. Defaults to `MANTIOR_CONFIG` or `mantior.yaml`. */
+  /** Path to the config file. Defaults to `RIPPLEFIX_CONFIG` (or legacy `MANTIOR_CONFIG`) or `ripplefix.yaml`. */
   path?: string;
   /** Poll interval in milliseconds. */
   intervalMs?: number;
@@ -50,20 +50,17 @@ export class ConfigWatcher extends EventEmitter {
   private readonly intervalMs: number;
   private timer: NodeJS.Timeout | null = null;
   private lastMtimeMs: number | null = null;
-  private current: ParsedMantiorConfig | null = null;
+  private current: ParsedRipplefixConfig | null = null;
   private _stopReason: ConfigWatcherStopReason | null = null;
 
   constructor(options: ConfigWatcherOptions = {}) {
     super();
-    this.path = resolve(
-      process.cwd(),
-      options.path ?? process.env.MANTIOR_CONFIG ?? 'mantior.yaml',
-    );
+    this.path = resolveConfigPath(options.path);
     this.intervalMs = options.intervalMs ?? 1000;
   }
 
   /** The most recent successfully parsed config. */
-  get currentConfig(): ParsedMantiorConfig | null {
+  get currentConfig(): ParsedRipplefixConfig | null {
     return this.current;
   }
 

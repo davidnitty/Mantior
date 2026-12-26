@@ -24,7 +24,7 @@ function pullInfo(overrides: Partial<PullRequestInfo> = {}): PullRequestInfo {
     url: 'https://github.com/acme/web/pull/42',
     state: 'open',
     merged: false,
-    title: '[Mantior] Auto-fix',
+    title: '[Ripplefix] Auto-fix',
     createdAt: new Date().toISOString(),
     ...overrides,
   };
@@ -40,9 +40,9 @@ describe('PRDeduplicator', () => {
     listOpenPullRequests.mockResolvedValue([pullInfo()]);
     const deduper = new PRDeduplicator(clientFor);
 
-    const result = await deduper.findExistingPR(ref, 'mantior/auto-fix');
+    const result = await deduper.findExistingPR(ref, 'ripplefix/auto-fix');
 
-    expect(listOpenPullRequests).toHaveBeenCalledWith(ref, 'mantior/auto-fix');
+    expect(listOpenPullRequests).toHaveBeenCalledWith(ref, 'ripplefix/auto-fix');
     expect(result).toEqual({
       exists: true,
       prNumber: 42,
@@ -53,7 +53,7 @@ describe('PRDeduplicator', () => {
   it('matches by title when no branch is given', async () => {
     listOpenPullRequests.mockResolvedValue([
       pullInfo({ title: 'Some other change' }),
-      pullInfo({ number: 43, title: '[Mantior] Auto-fix 2' }),
+      pullInfo({ number: 43, title: '[Ripplefix] Auto-fix 2' }),
     ]);
     const deduper = new PRDeduplicator(clientFor);
 
@@ -74,7 +74,7 @@ describe('PRDeduplicator', () => {
     listOpenPullRequests.mockRejectedValue(new Error('GitHub is unreachable'));
     const deduper = new PRDeduplicator(clientFor);
 
-    expect(await deduper.findExistingPR(ref, 'mantior/auto-fix')).toEqual({ exists: false });
+    expect(await deduper.findExistingPR(ref, 'ripplefix/auto-fix')).toEqual({ exists: false });
   });
 
   it('closes pull requests that have been open for too long', async () => {
@@ -85,7 +85,7 @@ describe('PRDeduplicator', () => {
     ]);
     const deduper = new PRDeduplicator(clientFor);
 
-    await deduper.closeStalePRs(ref, 'mantior/auto-fix');
+    await deduper.closeStalePRs(ref, 'ripplefix/auto-fix');
 
     expect(setPullRequestState).toHaveBeenCalledTimes(1);
     expect(setPullRequestState).toHaveBeenCalledWith(ref, 41, 'closed');
@@ -95,7 +95,7 @@ describe('PRDeduplicator', () => {
     listOpenPullRequests.mockRejectedValue(new Error('GitHub is unreachable'));
     const deduper = new PRDeduplicator(clientFor);
 
-    await expect(deduper.closeStalePRs(ref, 'mantior/auto-fix')).resolves.toBeUndefined();
+    await expect(deduper.closeStalePRs(ref, 'ripplefix/auto-fix')).resolves.toBeUndefined();
     expect(setPullRequestState).not.toHaveBeenCalled();
   });
 });

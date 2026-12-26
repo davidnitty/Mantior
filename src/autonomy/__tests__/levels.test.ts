@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 import type { BreakingChange } from '../../diff/engine';
 import type { ConfidenceScore } from '../../fixer/confidence';
-import { MantiorDatabase } from '../../state/database';
+import { RipplefixDatabase } from '../../state/database';
 import { AutonomyLevel, AutonomyManager } from '../levels';
 
 describe('AutonomyManager', () => {
@@ -14,18 +14,18 @@ describe('AutonomyManager', () => {
   let dbPath: string;
 
   beforeEach(() => {
-    testDir = mkdtempSync(join(tmpdir(), 'mantior-autonomy-'));
+    testDir = mkdtempSync(join(tmpdir(), 'ripplefix-autonomy-'));
     dbPath = join(testDir, 'test.db');
   });
 
   afterEach(() => {
-    MantiorDatabase.getInstance(dbPath).close();
+    RipplefixDatabase.getInstance(dbPath).close();
     rmSync(testDir, { recursive: true, force: true });
   });
 
   const confidence = (score: number): ConfidenceScore => ({ score, factors: ['test'] });
   const manager = (level?: AutonomyLevel): AutonomyManager =>
-    new AutonomyManager(level, MantiorDatabase.getInstance(dbPath));
+    new AutonomyManager(level, RipplefixDatabase.getInstance(dbPath));
 
   const renameChange: BreakingChange = {
     type: 'property_renamed',
@@ -97,7 +97,7 @@ describe('AutonomyManager', () => {
   });
 
   it('persists the user level between instances', () => {
-    const db = MantiorDatabase.getInstance(dbPath);
+    const db = RipplefixDatabase.getInstance(dbPath);
     const first = new AutonomyManager(undefined, db);
     first.setUserLevel(AutonomyLevel.OBSERVE);
 

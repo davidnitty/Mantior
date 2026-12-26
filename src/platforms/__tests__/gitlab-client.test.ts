@@ -26,9 +26,9 @@ function mergeRequestPayload(overrides: Record<string, unknown> = {}): Record<st
     iid: 42,
     web_url: 'https://gitlab.com/group/web/-/merge_requests/42',
     state: 'opened',
-    title: '[Mantior] Auto-fix',
+    title: '[Ripplefix] Auto-fix',
     created_at: '2026-01-01T00:00:00Z',
-    source_branch: 'mantior/auto-fix',
+    source_branch: 'ripplefix/auto-fix',
     target_branch: 'main',
     sha: 'head-sha',
     merged_at: null,
@@ -42,10 +42,10 @@ describe('GitLabClient', () => {
   });
 
   it('reads the authenticated user', async () => {
-    mockRequest.mockResolvedValue({ data: { username: 'mantior-bot' } });
+    mockRequest.mockResolvedValue({ data: { username: 'ripplefix-bot' } });
     const client = new GitLabClient({ token: 'token' });
 
-    expect(await client.getAuthenticatedUser()).toBe('mantior-bot');
+    expect(await client.getAuthenticatedUser()).toBe('ripplefix-bot');
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({ method: 'GET', url: '/user' }),
     );
@@ -93,23 +93,25 @@ describe('GitLabClient', () => {
   it('forks a project it may not push to', async () => {
     mockRequest
       .mockResolvedValueOnce({ data: { permissions: {} } })
-      .mockResolvedValueOnce({ data: { username: 'mantior-bot' } })
-      .mockResolvedValueOnce({ data: { path_with_namespace: 'mantior-bot/web' } });
+      .mockResolvedValueOnce({ data: { username: 'ripplefix-bot' } })
+      .mockResolvedValueOnce({ data: { path_with_namespace: 'ripplefix-bot/web' } });
     const client = new GitLabClient({ token: 'token' });
 
-    expect(await client.ensureFork(ref)).toBe('mantior-bot');
+    expect(await client.ensureFork(ref)).toBe('ripplefix-bot');
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({ method: 'POST', url: `/projects/${PROJECT}/fork` }),
     );
   });
 
   it('reuses a project that is already a fork', async () => {
-    mockRequest.mockResolvedValueOnce({ data: { username: 'mantior-bot' } }).mockResolvedValueOnce({
-      data: { forked_from_project: { id: 7 }, path_with_namespace: 'mantior-bot/web' },
-    });
+    mockRequest
+      .mockResolvedValueOnce({ data: { username: 'ripplefix-bot' } })
+      .mockResolvedValueOnce({
+        data: { forked_from_project: { id: 7 }, path_with_namespace: 'ripplefix-bot/web' },
+      });
     const client = new GitLabClient({ token: 'token' });
 
-    expect(await client.ensureFork(ref)).toBe('mantior-bot');
+    expect(await client.ensureFork(ref)).toBe('ripplefix-bot');
   });
 
   it('builds the push URL of a project', () => {
@@ -134,11 +136,11 @@ describe('GitLabClient', () => {
 
     const opened = await client.openPullRequest({
       ref,
-      headBranch: 'mantior/auto-fix',
+      headBranch: 'ripplefix/auto-fix',
       baseBranch: 'main',
       title: 'title',
       body: 'body',
-      labels: ['mantior'],
+      labels: ['ripplefix'],
       reviewers: ['alice'],
     });
 
@@ -146,7 +148,7 @@ describe('GitLabClient', () => {
       method: 'POST',
       url: `/projects/${PROJECT}/merge_requests`,
       data: {
-        source_branch: 'mantior/auto-fix',
+        source_branch: 'ripplefix/auto-fix',
         target_branch: 'main',
         title: 'title',
         description: 'body',
@@ -155,7 +157,7 @@ describe('GitLabClient', () => {
     expect(mockRequest).toHaveBeenNthCalledWith(2, {
       method: 'PUT',
       url: `/projects/${PROJECT}/merge_requests/42`,
-      data: { add_labels: 'mantior' },
+      data: { add_labels: 'ripplefix' },
     });
     expect(mockRequest).toHaveBeenNthCalledWith(3, {
       method: 'PUT',
@@ -169,12 +171,12 @@ describe('GitLabClient', () => {
     mockRequest.mockResolvedValue({ data: [mergeRequestPayload()] });
     const client = new GitLabClient({ token: 'token' });
 
-    const mergeRequests = await client.listOpenPullRequests(ref, 'mantior/auto-fix');
+    const mergeRequests = await client.listOpenPullRequests(ref, 'ripplefix/auto-fix');
 
     expect(mockRequest).toHaveBeenCalledWith(
       expect.objectContaining({
         url: `/projects/${PROJECT}/merge_requests`,
-        params: { state: 'opened', per_page: 50, source_branch: 'mantior/auto-fix' },
+        params: { state: 'opened', per_page: 50, source_branch: 'ripplefix/auto-fix' },
       }),
     );
     expect(mergeRequests[0].state).toBe('open');
@@ -220,7 +222,7 @@ describe('GitLabClient', () => {
     );
     const client = new GitLabClient({ token: 'token' });
 
-    await expect(client.addLabels(ref, 42, ['mantior'])).resolves.toBeUndefined();
+    await expect(client.addLabels(ref, 42, ['ripplefix'])).resolves.toBeUndefined();
     await expect(client.requestReviewers(ref, 42, ['alice'])).resolves.toBeUndefined();
   });
 
@@ -232,26 +234,26 @@ describe('GitLabClient', () => {
           response: { status: 502 },
         }),
       )
-      .mockResolvedValueOnce({ data: { username: 'mantior-bot' } });
+      .mockResolvedValueOnce({ data: { username: 'ripplefix-bot' } });
     const client = new GitLabClient({ token: 'token' });
 
-    expect(await client.getAuthenticatedUser()).toBe('mantior-bot');
+    expect(await client.getAuthenticatedUser()).toBe('ripplefix-bot');
   });
 
   it('creates and deletes branches', async () => {
     const client = new GitLabClient({ token: 'token' });
 
-    await client.createBranch(ref, 'mantior/revert/pr-42', 'head-sha');
-    await client.deleteBranch(ref, 'mantior/revert/pr-42');
+    await client.createBranch(ref, 'ripplefix/revert/pr-42', 'head-sha');
+    await client.deleteBranch(ref, 'ripplefix/revert/pr-42');
 
     expect(mockRequest).toHaveBeenNthCalledWith(1, {
       method: 'POST',
       url: `/projects/${PROJECT}/repository/branches`,
-      data: { branch: 'mantior/revert/pr-42', ref: 'head-sha' },
+      data: { branch: 'ripplefix/revert/pr-42', ref: 'head-sha' },
     });
     expect(mockRequest).toHaveBeenNthCalledWith(2, {
       method: 'DELETE',
-      url: `/projects/${PROJECT}/repository/branches/mantior%2Frevert%2Fpr-42`,
+      url: `/projects/${PROJECT}/repository/branches/ripplefix%2Frevert%2Fpr-42`,
     });
   });
 
